@@ -1,0 +1,2 @@
+# Preserve checksum-verified exported assets byte-for-byte across platforms.
+notebooks/recall_assets/** -text

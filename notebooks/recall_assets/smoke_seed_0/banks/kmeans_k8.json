@@ -1,0 +1,101 @@
+{
+  "cache_key": "925557a6872af7c56507e1fdea98f2e17c24cc7f74d5c7363213a9189a6a5635",
+  "files": {
+    "kmeans_k8.npz": "f2905a40397454142eb6712a7dab71a32ac30750d0ec2d0920772864f4f9835b"
+  },
+  "costs": {
+    "construction_seconds": 0.44911533699999495,
+    "baseline_rss_bytes": 260698112,
+    "peak_rss_bytes": 274067456,
+    "incremental_peak_rss_bytes": 13369344,
+    "ram_measurement": "fresh_process_RSS_sampled_every_5ms; baseline_and_end_included",
+    "ram_sampling_seconds": 0.005,
+    "measured_fresh": true,
+    "solver": "see_class_records"
+  },
+  "class_records": [
+    {
+      "label": 0,
+      "candidate_count": 32,
+      "seed": 136,
+      "solver": "reference_kmeans++_lloyd",
+      "iterations": 25,
+      "restarts": 1
+    },
+    {
+      "label": 1,
+      "candidate_count": 32,
+      "seed": 237,
+      "solver": "reference_kmeans++_lloyd",
+      "iterations": 25,
+      "restarts": 1
+    },
+    {
+      "label": 2,
+      "candidate_count": 32,
+      "seed": 338,
+      "solver": "reference_kmeans++_lloyd",
+      "iterations": 25,
+      "restarts": 1
+    },
+    {
+      "label": 3,
+      "candidate_count": 32,
+      "seed": 439,
+      "solver": "reference_kmeans++_lloyd",
+      "iterations": 25,
+      "restarts": 1
+    },
+    {
+      "label": 4,
+      "candidate_count": 32,
+      "seed": 540,
+      "solver": "reference_kmeans++_lloyd",
+      "iterations": 25,
+      "restarts": 1
+    },
+    {
+      "label": 5,
+      "candidate_count": 32,
+      "seed": 641,
+      "solver": "reference_kmeans++_lloyd",
+      "iterations": 25,
+      "restarts": 1
+    },
+    {
+      "label": 6,
+      "candidate_count": 32,
+      "seed": 742,
+      "solver": "reference_kmeans++_lloyd",
+      "iterations": 25,
+      "restarts": 1
+    },
+    {
+      "label": 7,
+      "candidate_count": 32,
+      "seed": 843,
+      "solver": "reference_kmeans++_lloyd",
+      "iterations": 25,
+      "restarts": 1
+    },
+    {
+      "label": 8,
+      "candidate_count": 32,
+      "seed": 944,
+      "solver": "reference_kmeans++_lloyd",
+      "iterations": 25,
+      "restarts": 1
+    },
+    {
+      "label": 9,
+      "candidate_count": 32,
+      "seed": 1045,
+      "solver": "reference_kmeans++_lloyd",
+      "iterations": 25,
+      "restarts": 1
+    }
+  ],
+  "candidate_count": 320,
+  "construction_geometry": "raw_euclidean",
+  "measured_at_main_budget": true
+}

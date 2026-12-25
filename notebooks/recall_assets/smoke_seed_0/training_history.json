@@ -1,0 +1,31 @@
+{
+  "profile": "smoke_v2",
+  "seed": 0,
+  "history": [
+    {
+      "epoch": 1,
+      "direct_loss": 2.2650058269500732,
+      "clean_val_accuracy": 0.425
+    },
+    {
+      "epoch": 2,
+      "direct_loss": 1.956982135772705,
+      "clean_val_accuracy": 0.625
+    },
+    {
+      "epoch": 3,
+      "direct_loss": 1.483439040184021,
+      "clean_val_accuracy": 0.6375
+    },
+    {
+      "epoch": 4,
+      "direct_loss": 1.0541229844093323,
+      "clean_val_accuracy": 0.7375
+    },
+    {
+      "epoch": 5,
+      "direct_loss": 0.7756557941436768,
+      "clean_val_accuracy": 0.7625
+    }
+  ]
+}

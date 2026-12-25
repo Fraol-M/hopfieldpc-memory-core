@@ -1,0 +1,27 @@
+{
+  "profile": "smoke_v2",
+  "purpose": "execution_check_only",
+  "dataset": "MNIST",
+  "seed": 0,
+  "epochs": 1,
+  "training_embeddings": 320,
+  "embedding_dim": 64,
+  "memories_per_class": 8,
+  "source_run": "reports/fixed_prototype_validation_v2/smoke_v2/20261210_082917_b6c0ca70",
+  "files_sha256": {
+    "embeddings.npz": "4abc7178f2297cc650c1ad7f65b385648dfd7ce243b3ee9f9c32f4c452a5d3e8",
+    "embeddings.json": "8d6f7102ee54a5dc63c99ddee14c96c914e06e33b3f9f89c37a5be2de033c3c2",
+    "model.json": "fffeef11db4081a09f57e8771bc5447213b4b8db896dbc655be7820a5f324d6c",
+    "split_ids.npz": "404752d38e663fed15eccefdb8bc0ec475322ab50150a8cd4b58eef7f6948e9d",
+    "training_history.json": "3b6216e1a75c93f7db7ae98764b7395c77f33ccec5261d92bca5323a6860725f",
+    "banks/kmeans_k8.npz": "f2905a40397454142eb6712a7dab71a32ac30750d0ec2d0920772864f4f9835b",
+    "banks/kmeans_k8.json": "861b927ad3dc561d1eaea06e3e6522ac76fadf6d573ecac49d25fa5d59a639c9",
+    "banks/herding_k8.npz": "eec2c6aa4c0a72f586ba0b57978fa1635894a7200f55b5f0cae54bc419cf05ec",
+    "banks/herding_k8.json": "0538f73185f4f1571291595e8fc2a258342eeef26a6b95e7995a7bbc3d0402fb",
+    "banks/kcenter_k8.npz": "04beadab54a3d0ee16a619f1c4eef4405f5f5f3765a8365e554b1ef34e212f04",
+    "banks/kcenter_k8.json": "4e10103e7f04163664b371d85fa2075f728ef8d570adb117dfa9339e4fae2982",
+    "banks/kmedoids_k8.npz": "40d4685b16a516b28604c7d4246a588e8a4b9bddb41e8891477b2ce24e821955",
+    "banks/kmedoids_k8.json": "79fd3538e5953eec9041867ec95df1a2009a6005584b5346b152dd98b648e434"
+  },
+  "note": "Numeric frozen exports and metadata only. Full 55,000-row training exports are not present locally."
+}

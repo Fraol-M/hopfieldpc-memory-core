@@ -1,0 +1,101 @@
+{
+  "cache_key": "164a5df2674ab4ff8ec38f6a4ac70abdacd046d99f6930d494609ca9e7824348",
+  "files": {
+    "herding_k8.npz": "eec2c6aa4c0a72f586ba0b57978fa1635894a7200f55b5f0cae54bc419cf05ec"
+  },
+  "costs": {
+    "construction_seconds": 0.39072707900000125,
+    "baseline_rss_bytes": 261484544,
+    "peak_rss_bytes": 262139904,
+    "incremental_peak_rss_bytes": 655360,
+    "ram_measurement": "fresh_process_RSS_sampled_every_5ms; baseline_and_end_included",
+    "ram_sampling_seconds": 0.005,
+    "measured_fresh": true,
+    "solver": "see_class_records"
+  },
+  "class_records": [
+    {
+      "label": 0,
+      "candidate_count": 32,
+      "seed": 136,
+      "solver": "raw_mean_matching_herding",
+      "initialization": "nearest_class_mean",
+      "tie_rule": "original_source_order"
+    },
+    {
+      "label": 1,
+      "candidate_count": 32,
+      "seed": 237,
+      "solver": "raw_mean_matching_herding",
+      "initialization": "nearest_class_mean",
+      "tie_rule": "original_source_order"
+    },
+    {
+      "label": 2,
+      "candidate_count": 32,
+      "seed": 338,
+      "solver": "raw_mean_matching_herding",
+      "initialization": "nearest_class_mean",
+      "tie_rule": "original_source_order"
+    },
+    {
+      "label": 3,
+      "candidate_count": 32,
+      "seed": 439,
+      "solver": "raw_mean_matching_herding",
+      "initialization": "nearest_class_mean",
+      "tie_rule": "original_source_order"
+    },
+    {
+      "label": 4,
+      "candidate_count": 32,
+      "seed": 540,
+      "solver": "raw_mean_matching_herding",
+      "initialization": "nearest_class_mean",
+      "tie_rule": "original_source_order"
+    },
+    {
+      "label": 5,
+      "candidate_count": 32,
+      "seed": 641,
+      "solver": "raw_mean_matching_herding",
+      "initialization": "nearest_class_mean",
+      "tie_rule": "original_source_order"
+    },
+    {
+      "label": 6,
+      "candidate_count": 32,
+      "seed": 742,
+      "solver": "raw_mean_matching_herding",
+      "initialization": "nearest_class_mean",
+      "tie_rule": "original_source_order"
+    },
+    {
+      "label": 7,
+      "candidate_count": 32,
+      "seed": 843,
+      "solver": "raw_mean_matching_herding",
+      "initialization": "nearest_class_mean",
+      "tie_rule": "original_source_order"
+    },
+    {
+      "label": 8,
+      "candidate_count": 32,
+      "seed": 944,
+      "solver": "raw_mean_matching_herding",
+      "initialization": "nearest_class_mean",
+      "tie_rule": "original_source_order"
+    },
+    {
+      "label": 9,
+      "candidate_count": 32,
+      "seed": 1045,
+      "solver": "raw_mean_matching_herding",
+      "initialization": "nearest_class_mean",
+      "tie_rule": "original_source_order"
+    }
+  ],
+  "candidate_count": 320,
+  "construction_geometry": "raw_euclidean",
+  "measured_at_main_budget": true
+}

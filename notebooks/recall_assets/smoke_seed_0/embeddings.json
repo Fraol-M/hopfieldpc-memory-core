@@ -1,0 +1,10 @@
+{
+  "cache_key": "378a60ebf6bb02a3003e81566b665f29aab1add4d9247698d22b10226e803271",
+  "files": {
+    "embeddings.npz": "4abc7178f2297cc650c1ad7f65b385648dfd7ce243b3ee9f9c32f4c452a5d3e8"
+  },
+  "candidate_count": 320,
+  "model_sha256": "8b8c1e74c7d16b1e47b45d721f47ad71448640aabb88a21757f1d8cf64f013d2",
+  "split_sha256": "2007767aa149a2e145a987100f6981c194dbbaff9d9f3f23fdb85351869030e1",
+  "center_policy": "post_training_train_mean"
+}

@@ -1,0 +1,36 @@
+{
+  "cache_key": "2fb6b8119fbf1bd3be76ecef98b588436db5c03422a689fd7e56cdb038e86711",
+  "files": {
+    "model.pt": "b1b6cefdb7e27c01650e16540ee466d87fbb0ec2474211b1e6becbf947e889af",
+    "training_history.json": "3b6216e1a75c93f7db7ae98764b7395c77f33ccec5261d92bca5323a6860725f"
+  },
+  "model_sha256": "8b8c1e74c7d16b1e47b45d721f47ad71448640aabb88a21757f1d8cf64f013d2",
+  "selected_epoch": 5,
+  "history": [
+    {
+      "epoch": 1,
+      "direct_loss": 2.2650058269500732,
+      "clean_val_accuracy": 0.425
+    },
+    {
+      "epoch": 2,
+      "direct_loss": 1.956982135772705,
+      "clean_val_accuracy": 0.625
+    },
+    {
+      "epoch": 3,
+      "direct_loss": 1.483439040184021,
+      "clean_val_accuracy": 0.6375
+    },
+    {
+      "epoch": 4,
+      "direct_loss": 1.0541229844093323,
+      "clean_val_accuracy": 0.7375
+    },
+    {
+      "epoch": 5,
+      "direct_loss": 0.7756557941436768,
+      "clean_val_accuracy": 0.7625
+    }
+  ]
+}
