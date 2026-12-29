@@ -322,3 +322,4 @@ print('Updated',TARGET,'using supplied notebook; all original cells and outputs 
 # Keep the interactive entry point when regenerating the comparison notebook.
 import runpy
 runpy.run_path(str(HERE/'build_explorer_notebook.py'), run_name='__main__')
+runpy.run_path(str(HERE/'build_server_notebook.py'), run_name='__main__')

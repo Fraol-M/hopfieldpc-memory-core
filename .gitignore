@@ -22,6 +22,8 @@ dist/
 logs/
 full_training.log
 outputs/
+bundles/
+artifacts/
 runs/
 wandb/
 reports/

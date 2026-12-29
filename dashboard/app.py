@@ -16,7 +16,7 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolb
 from matplotlib.backend_bases import FigureCanvasBase
 from dashboard import charts
 from dashboard.query import NOISE_NAMES, load_image
-from dashboard.service import DashboardService, Unavailable, Setting, METHODS, NAMES, ALL_METHODS, aggregate_accuracy
+from dashboard.service import DashboardService, open_service, Unavailable, Setting, METHODS, NAMES, ALL_METHODS, aggregate_accuracy
 
 VIEWS = ['Stored memories', 'Live query', 'Retrieval walkthrough', 'Overview', 'Example inspector', 'Confusion matrices', 'Training', 'Memory geometry', 'Computational cost', 'Sensitivity']
 METHOD_VIEWS = ('Stored memories', 'Retrieval walkthrough')
@@ -113,7 +113,7 @@ def prepare_view(service, view, setting, seed, digit, outcome, method, zoom, axi
 
 
 class DashboardApp:
-    def __init__(self, root, loader=DashboardService, *, auto_start=False):
+    def __init__(self, root, loader=open_service, *, auto_start=False):
         self.root, self.loader = root, loader
         self.service = self.applied = self.current_result = self.current_table = None
         self.canvas = self.toolbar = self.current_figure = None
@@ -219,13 +219,15 @@ class DashboardApp:
         self.home_button.pack(side='left', padx=(12, 5))
         self.setup_button = ttk.Button(self.header_actions, text='Experiment', command=self.toggle_paths)
         self.setup_button.pack(side='left', padx=3)
+        self.import_button = ttk.Button(self.header_actions, text='Import model…', command=self.import_query_bundle)
+        self.import_button.pack(side='left', padx=3); self.controls.append(self.import_button)
         self.advanced_button = ttk.Button(self.header_actions, text='Advanced filters', command=self.toggle_advanced)
         self.advanced_button.pack(side='left', padx=3)
         self.focus_button = ttk.Button(self.header_actions, text='Focus plot', command=self.toggle_focus)
         self.focus_button.pack(side='left', padx=2)
         self.paths_panel = paths = ttk.LabelFrame(self.root, text='Saved experiment', padding=10)
         self.source = tk.StringVar(); self.data = tk.StringVar(value=str(ROOT/'data')); self.comparison = tk.StringVar()
-        for row, (label, variable) in enumerate([('Source run', self.source), ('MNIST data directory', self.data), ('Comparison (optional)', self.comparison)]):
+        for row, (label, variable) in enumerate([('Source run / bundle', self.source), ('Legacy dataset directory', self.data), ('Comparison (optional)', self.comparison)]):
             ttk.Label(paths, text=label).grid(row=row, column=0, sticky='w', padx=(0, 10), pady=2)
             entry = ttk.Entry(paths, textvariable=variable); entry.grid(row=row, column=1, sticky='ew', pady=2)
             button = ttk.Button(paths, text='Browse…', command=lambda v=variable: self.browse(v)); button.grid(row=row, column=2, padx=6)
@@ -258,15 +260,21 @@ class DashboardApp:
         self.beta = compact('Beta', [], 5)
         self.steps = compact('Reads', [], 6)
         self.seed = compact('Seed', [], 7)
-        self.digit = compact('Digit', ['All', *map(str, range(10))], 8)
+        self.digit = compact('Class', ['All', *map(str, range(10))], 8)
         self.filter_vars = {}
         for name in ('view', 'capacity', 'beta', 'steps', 'seed', 'digit'):
             widget = getattr(self, name)
             variable = tk.StringVar(value=widget.get())
             widget.configure(textvariable=variable); self.filter_vars[name] = variable
-        home_view = ttk.Combobox(self.home_nav, textvariable=self.filter_vars['view'], values=VIEWS, state='readonly', width=18)
+        self.home_view = home_view = ttk.Combobox(self.home_nav, textvariable=self.filter_vars['view'], values=VIEWS, state='readonly', width=18)
         home_view.pack(side='left'); home_view.bind('<<ComboboxSelected>>', self._dependent_filters)
         self.controls.extend([home_view, self.home_button])
+        self.dataset_group = ttk.Frame(header)
+        ttk.Label(self.dataset_group, text='Model', style='Muted.TLabel').pack(side='left', padx=(0, 6))
+        self.dataset_choice = tk.StringVar()
+        self.dataset_combo = ttk.Combobox(self.dataset_group, textvariable=self.dataset_choice, state='readonly', width=23)
+        self.dataset_combo.pack(side='left'); self.dataset_combo.bind('<<ComboboxSelected>>', self._dataset_changed)
+        self.controls.append(self.dataset_combo)
         for combo in (self.condition, self.capacity, self.beta): combo.bind('<<ComboboxSelected>>', self._dependent_filters)
         self.run_label = ttk.Label(self.root, textvariable=self.run_info, style='Run.TLabel', padding=(18, 2, 18, 9), width=1)
         self.run_label.pack(fill='x')
@@ -323,7 +331,7 @@ class DashboardApp:
         container.pack(fill='both', expand=True)
         panel.configure(padding=(16, 10))
         ttk.Label(panel, text='Your query', font=('Segoe UI', 15, 'bold')).pack(anchor='w', pady=(0, 3))
-        self.live_source_text = tk.StringVar(value='MNIST test image · choose a digit and sample below')
+        self.live_source_text = tk.StringVar(value='Test image · choose a class and sample below')
         ttk.Label(panel, textvariable=self.live_source_text, style='Muted.TLabel', wraplength=420).pack(anchor='w', pady=(0, 12))
 
         def card(title):
@@ -357,12 +365,12 @@ class DashboardApp:
         self.live_test_fields = ttk.Frame(image_card, style='Surface.TFrame'); self.live_test_fields.pack(anchor='w')
         self.live_index = tk.StringVar(value='0')
         self.live_sample_entry, _ = field(self.live_test_fields, 'Sample #', self.live_index, 7)
-        field(self.live_test_fields, 'Digit', self.filter_vars['digit'], 8, ['All', *map(str, range(10))])
+        self.live_class_combo, _ = field(self.live_test_fields, 'Class', self.filter_vars['digit'], 8, ['All', *map(str, range(10))])
         self.live_upload_fields = ttk.Frame(image_card, style='Surface.TFrame')
         self.live_label = tk.StringVar(value='Unknown')
-        field(self.live_upload_fields, 'True digit', self.live_label, 10, ['Unknown', *map(str, range(10))])
+        self.live_label_combo, _ = field(self.live_upload_fields, 'True class', self.live_label, 10, ['Unknown', *map(str, range(10))])
         source_actions = ttk.Frame(image_card, style='Surface.TFrame'); source_actions.pack(anchor='w', pady=(8, 0))
-        for text, command in [('Upload image…', self.open_query_image), ('Use MNIST', self.use_test_query)]:
+        for text, command in [('Upload image…', self.open_query_image), ('Use test image', self.use_test_query)]:
             button = ttk.Button(source_actions, text=text, command=command, style='Query.Secondary.TButton')
             button.pack(side='left', padx=(0, 8)); self.controls.append(button)
 
@@ -502,13 +510,13 @@ class DashboardApp:
             pixels = (preview[key].squeeze().clip(0, 1)*255).round().astype('uint8')
             photo = ImageTk.PhotoImage(Image.fromarray(pixels).resize((size, size), Image.Resampling.NEAREST), master=self.root)
             label.configure(image=photo, text=''); self._query_photos.append(photo)
-        truth = 'Unknown' if preview['label'] is None else str(preview['label'])
-        self.live_source_text.set(f'{preview["source_name"]} · true digit {truth}')
+        truth = 'Unknown' if preview['label'] is None else preview.get('label_name',str(preview['label']))
+        self.live_source_text.set(f'{preview["source_name"]} · true class {truth}')
         summary = 'Preview ready · press Query all banks.'
         if result is not None:
             direct = result['direct']
             verdict = 'Label unknown' if direct['correct'] is None else 'Correct' if direct['correct'] else 'Wrong'
-            summary = f'Direct CNN: {direct["prediction"]} · {verdict} · head confidence {direct["confidence"]:.1%}'
+            summary = f'Direct CNN: {direct.get("prediction_name",direct["prediction"])} · {verdict} · head confidence {direct["confidence"]:.1%}'
         self.live_input_info.set(summary)
 
     def _live_mode_changed(self, event=None):
@@ -530,14 +538,53 @@ class DashboardApp:
 
     def use_test_query(self):
         self.live_image = None; self.live_index.set('0'); self.live_invert.set(False)
-        self.live_source_text.set('MNIST test image · use Digit and Sample # to choose an input')
+        self.live_source_text.set('Test image · use Class and Sample # to choose an input')
         self.update_view(preview_only=True)
 
     def _query_options(self):
         return dict(index=int(self.live_index.get()), image=None if self.live_image is None else self.live_image.copy(),
-            label=None if self.live_label.get() == 'Unknown' else int(self.live_label.get()),
+            label=self._class_id(self.live_label.get()),
             source_name=self.live_source_name, kind=NOISE_NAMES[self.live_noise.get()],
             level=float(self.live_level.get()), noise_seed=int(self.live_noise_seed.get()), invert=self.live_invert.get())
+
+    @staticmethod
+    def _class_id(value):
+        return None if value in ('All','Unknown','') else int(value.split(' · ',1)[0])
+
+    def _refresh_dataset_catalog(self):
+        from dashboard.discovery import bundle_catalog
+        self.dataset_lookup = {entry['label']:entry['path'] for entry in bundle_catalog(ROOT)}
+        current = next((label for label,path in self.dataset_lookup.items() if self.service is not None and path==self.service.source), None)
+        if self.service is not None and current is None:
+            current = f'{getattr(self.service,"dataset_name","MNIST")} · saved run'
+            self.dataset_lookup[current] = self.service.source
+        self.dataset_combo['values'] = list(self.dataset_lookup)
+        if current: self.dataset_choice.set(current)
+        self.dataset_group.pack(side='left', padx=(12, 0))
+
+    def _dataset_changed(self, event=None):
+        if self.busy: return
+        path = self.dataset_lookup.get(self.dataset_choice.get())
+        if path is None: return
+        self.source.set(str(path)); self.comparison.set('')
+        self.service = self.applied = None; self._clear_view()
+        self.live_image = None; self.live_index.set('0'); self.live_label.set('Unknown'); self.digit.set('All')
+        data_dir = self.data.get()
+        self._submit(lambda:self.loader(path, data_dir, None, allow_smoke=True), self._loaded)
+
+    def import_query_bundle(self):
+        if self.busy: return
+        path = filedialog.askopenfilename(parent=self.root, title='Import a server-trained model bundle', filetypes=[('Query bundle ZIP','*.zip')])
+        if not path: return
+        from hopfieldpc.bundles import import_bundle
+        self._submit(lambda:import_bundle(path, ROOT/'bundles'), self._bundle_imported)
+
+    def _bundle_imported(self, path):
+        self.source.set(str(path)); self.comparison.set('')
+        self.service = self.applied = None; self._clear_view()
+        self.live_image = None; self.live_index.set('0'); self.live_label.set('Unknown'); self.digit.set('All')
+        data_dir = self.data.get()
+        self._submit(lambda:self.loader(path, data_dir, None, allow_smoke=True), self._loaded)
 
     def toggle_paths(self):
         self._show_paths(not self.paths_visible)
@@ -638,7 +685,7 @@ class DashboardApp:
         if self.busy or self.closed: return
         self.service = self.applied = None
         self._clear_view()
-        self.run_info.set('Finding saved experiments and local MNIST data automatically…')
+        self.run_info.set('Finding imported models and saved experiments…')
         self._submit(lambda: find_and_load(loader=self.loader), self._auto_loaded)
 
     def _auto_loaded(self, selection):
@@ -655,9 +702,20 @@ class DashboardApp:
 
     def _loaded(self, service):
         self.service = service; cfg = service.cfg
+        names = getattr(service, 'class_names', [str(i) for i in range(10)])
+        choices = [str(i) if str(i)==name else f'{i} · {name}' for i,name in enumerate(names)]
+        self._choose(self.digit, ['All', *choices], 'All')
+        self.live_class_combo['values'] = ['All', *choices]
+        self.live_label_combo['values'] = ['Unknown', *choices]
+        self.live_class_combo.configure(width=18 if any(name!=str(i) for i,name in enumerate(names)) else 8)
+        self.live_label_combo.configure(width=18 if any(name!=str(i) for i,name in enumerate(names)) else 10)
+        allowed = getattr(service, 'supported_views', VIEWS)
+        self._choose(self.view, allowed, 'Live query' if hasattr(service,'bundle') else None)
+        self.home_view['values'] = allowed
+        self._refresh_dataset_catalog()
         warning = ' · SMOKE TEST — not research evidence' if cfg['profile'].startswith('smoke') else ''
         self.root.title('Hopfield Research Explorer' + (' — SMOKE TEST' if warning else ''))
-        self.run_info.set(f'{cfg["profile"]} · {cfg["epochs"]} epochs · seeds {cfg["seeds"]} · {service.source.name}{warning}')
+        self.run_info.set(f'{getattr(service,"dataset_name","MNIST")} · {cfg["profile"]} · {cfg["epochs"]} epochs · seeds {cfg["seeds"]} · {service.source.name}{warning}')
         self.condition_lookup = {f'{kind} {level:g}': (kind, level) for kind, level in sorted({(s.kind, s.level) for s in service.settings})}
         self._choose(self.condition, self.condition_lookup); self._choose(self.seed, cfg['seeds'])
         self._show_paths(False)
@@ -703,7 +761,7 @@ class DashboardApp:
             kind, level = condition or ('clean', 0.)
             setting = Setting(kind, level, int(self.capacity.get()), float(self.beta.get()), 1)
         return dict(service=self.service, view=self.view.get(), setting=setting, seed=int(self.seed.get()),
-            digit=None if self.digit.get()=='All' else int(self.digit.get()), outcome=self.outcome.get(),
+            digit=self._class_id(self.digit.get()), outcome=self.outcome.get(),
             method=next(m for m in METHODS if NAMES[m]==self.method.get()), zoom=self.zoom.get(),
             axis={'Memory capacity':'k', 'Beta':'beta', 'Retrieval steps':'steps'}[self.axis.get()],
             memory_method=METHODS[self.method_tabs.index(self.method_tabs.select())],

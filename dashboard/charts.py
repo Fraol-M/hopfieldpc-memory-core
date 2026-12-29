@@ -35,7 +35,7 @@ def query_preview(preview):
                                  [preview['clean'], preview['noisy']]):
         ax.imshow(pixels.squeeze(), cmap='gray', vmin=0, vmax=1)
         ax.set_title(title); ax.axis('off')
-    truth = 'unknown' if preview['label'] is None else str(preview['label'])
+    truth = preview.get('label_name') or ('unknown' if preview['label'] is None else str(preview['label']))
     fig.suptitle(f'{preview["source_name"]} · label {truth} · {preview["kind"]} {preview["level"]:g}\n'
                  'Preview only — press Query all banks to run frozen inference.', fontsize=11)
     return fig
@@ -51,7 +51,7 @@ def live_query(result, mode='Retrieved memories'):
         detail = result['methods'][method]
         verdict = 'Label unknown' if detail['correct'] is None else 'Correct' if detail['correct'] else 'Wrong'
         color = '#667085' if detail['correct'] is None else '#13795b' if detail['correct'] else '#b42318'
-        ax.set_title(f'{NAMES[method]} · predicts {detail["prediction"]}\n{verdict} · head confidence {detail["confidence"]:.1%}', color=color, fontsize=10)
+        ax.set_title(f'{NAMES[method]} · predicts {detail.get("prediction_name",detail["prediction"])}\n{verdict} · head confidence {detail["confidence"]:.1%}', color=color, fontsize=10)
         if mode == 'Attention':
             colors = [COLORS[method] if i == detail['top_index'] else '#d0d5dd' for i in range(len(detail['weights']))]
             ax.bar(range(len(detail['weights'])), detail['weights'], color=colors, width=1)
@@ -60,11 +60,11 @@ def live_query(result, mode='Retrieved memories'):
             continue
         if mode == 'Output previews':
             pixels = detail['output_preview']
-            caption = f'Nearest training image · digit {detail["output_preview_label"]}\nTrain ID {detail["output_preview_id"]} · not a reconstruction'
+            caption = f'Nearest training image · class {detail.get("output_preview_label_name",detail["output_preview_label"])}\nTrain ID {detail["output_preview_id"]} · not a reconstruction'
         else:
             pixels = detail['top_image']
             kind = 'Center proxy' if detail['proxy'] else 'Stored exemplar'
-            caption = f'{kind} #{detail["top_index"]} · digit {detail["top_label"]}\nMemory attention: {detail["top_weight"]:.1%}'
+            caption = f'{kind} #{detail["top_index"]} · class {detail.get("top_label_name",detail["top_label"])}\nMemory attention: {detail["top_weight"]:.1%}'
         ax.imshow(pixels.squeeze(), cmap='gray', vmin=0, vmax=1)
         ax.set_xlabel(caption, fontsize=8)
         ax.set_xticks([]); ax.set_yticks([])
@@ -170,7 +170,7 @@ def memory_gallery(bank, digit=None):
             ax.imshow(bank['images'][i].squeeze(), cmap='gray', vmin=0, vmax=1)
             ax.set_title(f'#{i}', fontsize=8, color='#667085', pad=3)
             if rank == 0:
-                ax.text(-.12, .5, f'Digit {label}', transform=ax.transAxes,
+                ax.text(-.12, .5, bank.get('class_names',[f'Digit {i}' for i in range(10)])[label], transform=ax.transAxes,
                         rotation=90, ha='right', va='center', fontsize=9, color='#344054')
             fig.memory_axes[ax] = int(i)
     # Provenance, synthetic-center notes, and click guidance live in the caption;
@@ -179,7 +179,8 @@ def memory_gallery(bank, digit=None):
 
 
 def memory_detail(bank, index):
-    fig, axes = figure(f'{NAMES[bank["method"]]} · memory #{index} · digit {bank["labels"][index]}', 2)
+    label = bank.get('class_names',[str(i) for i in range(10)])[int(bank['labels'][index])]
+    fig, axes = figure(f'{NAMES[bank["method"]]} · memory #{index} · {label}', 2)
     axes[0].imshow(bank['images'][index].squeeze(), cmap='gray', vmin=0, vmax=1)
     axes[0].set_title('Center image preview' if bank['proxy'] else 'Actual selected training image')
     axes[0].set_xlabel(f'Training ID {bank["preview_source_ids"][index]}'); axes[0].set_xticks([]); axes[0].set_yticks([])

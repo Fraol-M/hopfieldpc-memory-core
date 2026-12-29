@@ -22,6 +22,8 @@ import fh_pipeline
 cfg=make_config('full_v2_5ep')
 assert cfg['train_per_class'] is None and cfg['val_size']==5000
 assert cfg['epochs']==5 and cfg['seeds']==[0,1,2]
+server_cfg=make_config('server_v1')
+assert server_cfg['epochs']==20 and server_cfg['train_per_class'] is None
 assert server.conditions()[0]==('clean',0.)
 g=torch.Generator().manual_seed(410)
 train_y=torch.arange(10).repeat_interleave(40)
@@ -76,7 +78,14 @@ except ImportError as error:
         sys.exit(77)
     raise
 # End-to-end preparation uses the actual four builders and exports reader-compatible artifacts.
-run=server.prepare(work/'bundle',work,device='cpu',smoke=True,data=data)
+try:
+    server.prepare(work/'gated',work,device='cpu',smoke=True,data=data,min_validation=1.)
+except ValueError as error: assert 'Validation accuracy below' in str(error)
+else: raise AssertionError('Weak synthetic model passed the validation export gate')
+gated=Path(json.loads((work/'gated/latest_run.json').read_text())['run_dir'])
+assert json.loads((gated/'manifest.json').read_text())['status']=='source_failed'
+assert (gated/'seed_0/model.pt').exists() and not (work/'gated/portable').exists()
+run=server.prepare(work/'bundle',work,device='cpu',smoke=True,data=data,resume='latest')
 manifest=json.loads((run/'manifest.json').read_text())
 assert manifest['status']=='source_ready' and manifest['prepared_seeds']==[0]
 assert (run/'seed_0/model.pt').is_file()
@@ -94,6 +103,40 @@ assert len(service.rows)==50
 preview=service.preview_query(index=0,kind='salt_pepper',level=.15,noise_seed=1729)
 result=service.query_memory(preview,0,8,20.,1)
 assert len(result['methods'])==4
+from hopfieldpc.bundles import import_bundle, validate_bundle
+from dashboard.service import open_service
+archive=next((work/'bundle/portable').glob('*.zip'))
+installed=import_bundle(archive,work/'local/bundles')
+offline=open_service(installed,work/'no_dataset_here',allow_smoke=True)
+assert offline.dataset_name=='MNIST'
+offline_preview=offline.preview_query(index=0,kind='salt_pepper',level=.15,noise_seed=1729)
+np.testing.assert_array_equal(preview['noisy'],offline_preview['noisy'])
+offline_result=offline.query_memory(offline_preview,0,8,20.,1)
+from dashboard.app import prepare_view
+for view in offline.supported_views:
+    rendered=prepare_view(offline,view,offline.settings[0],0,None,'all','kmeans',False,'level',
+        query=dict(index=0,kind='clean',level=0))
+    assert rendered.figure() is not None,view
+for method in result['methods']:
+    np.testing.assert_allclose(result['methods'][method]['retrieved_vector'],offline_result['methods'][method]['retrieved_vector'],atol=1e-6)
+assert all(not p.requires_grad for p in offline.model.parameters())
+# The second dataset gets its own normalization, classes, weights and banks.
+fashion_run=server.prepare(work/'fashion',work,device='cpu',smoke=True,data=data,dataset='fashion-mnist')
+fashion_archive=next((work/'fashion/portable').glob('*.zip'))
+fashion_folder=import_bundle(fashion_archive,work/'local/bundles')
+fashion=open_service(fashion_folder,work/'no_dataset_here',allow_smoke=True)
+assert fashion.class_names[0]=='T-shirt/top'
+assert fashion.model.encoder.pixel_mean==.5 and fashion.model.encoder.pixel_std==.5
+fp=fashion.preview_query(index=0,kind='clean',level=0)
+fq=fashion.query_memory(fp,0,8,20.,1)
+assert fq['direct']['prediction_name']==fashion.class_names[fq['direct']['prediction']]
+assert fashion.cfg['seeds']==[0]
+data_path=fashion_folder/'banks/kmeans.npz'
+original_bytes=data_path.read_bytes();data_path.write_bytes(original_bytes+b'corrupt')
+try: validate_bundle(fashion_folder)
+except ValueError: pass
+else: raise AssertionError('Corrupt bundle was accepted')
+data_path.write_bytes(original_bytes)
 again=server.prepare(work/'bundle',work,device='cpu',resume='latest',smoke=True,data=data)
 assert again==run
 print('Server workflow, all builders, UI reader, and deterministic epoch resume passed.')'''

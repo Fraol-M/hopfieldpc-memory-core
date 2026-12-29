@@ -33,7 +33,7 @@ GRIDS = {'gaussian': [0., .1, .2, .3, .5, .7, 1.],
          'occlusion': [0, 7, 10, 14]}
 COVERAGE_LEVELS = [('clean', 0.), ('gaussian', .4), ('salt_pepper', .15), ('occlusion', 10)]
 EPSILON = 1e-8
-PROFILES = ('full_v2_5ep', 'baseline_v1_3ep', 'smoke_v2')
+PROFILES = ('full_v2_5ep', 'baseline_v1_3ep', 'smoke_v2', 'server_v1')
 
 
 def is_smoke(cfg):
@@ -89,7 +89,7 @@ def state_hash(model):
 def implementation_identity():
     here = Path(__file__).parent
     runtime = {p.name: file_hash(p) for p in sorted(here.glob('fh_*.py'))}
-    reference_paths = ['benchmarks/mnist_baseline.py', 'benchmarks/mnist_prototype_retrieval.py']
+    reference_paths = ['benchmarks/mnist_baseline.py', 'benchmarks/mnist_prototype_retrieval.py', 'benchmarks/datasets.py']
     reference_paths += [str(p.relative_to(REFERENCE_ROOT)).replace('\\', '/')
                         for p in sorted((REFERENCE_ROOT / 'src/hopfieldpc').glob('*.py'))]
     reference = {p: file_hash(REFERENCE_ROOT / p) for p in reference_paths}
@@ -122,7 +122,7 @@ def make_config(profile='full_v2_5ep'):
         raise ValueError(f'profile must be one of {PROFILES}')
     smoke = profile == 'smoke_v2'
     return dict(profile=profile, seeds=[0] if smoke else [0, 1, 2],
-                epochs=1 if smoke else 3 if profile=='baseline_v1_3ep' else 5, learning_rate=.001,
+                epochs=1 if smoke else 3 if profile=='baseline_v1_3ep' else 20 if profile=='server_v1' else 5, learning_rate=.001,
                 batch_size=128, eval_batch_size=256, threads=4, builder_threads=1,
                 capacities=[1, 4, 8, 16], main_capacity=8, main_beta=20.,
                 betas=[5., 20., 50., 100.], num_classes=10,
@@ -179,7 +179,10 @@ def validate_config(cfg):
             cfg['diagnostic_noise_level'] not in GRIDS[cfg['diagnostic_noise_kind']] or
             cfg['diagnostic_noise_level'] == 0):
         raise ValueError('Diagnostic corruption must be a declared nonzero test condition')
-    if not is_smoke(cfg):
+    if cfg['profile'] == 'server_v1':
+        if any(cfg[k] is not None for k in ('train_per_class','val_per_class','test_per_class')) or cfg['val_size'] != 5000:
+            raise ValueError('Server research runs require the full 55,000/5,000/10,000 split')
+    elif not is_smoke(cfg):
         required = make_config(cfg['profile'])
         # A modified research protocol must receive a distinct profile, rather than a false full label.
         for key in ('seeds', 'epochs', 'learning_rate', 'batch_size', 'capacities', 'betas',

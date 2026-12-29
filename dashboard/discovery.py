@@ -33,9 +33,12 @@ def safe_relative(name):
 
 def exact_bytes(path, expected, fallback=None):
     candidates = [path.read_bytes()] if path.is_file() else []
-    candidates += [data.replace(b'\r\n', b'\n') for data in candidates]
     if fallback is not None:
         candidates.append(fallback)
+    # A Windows-written historical run may hash CRLF while Git/notebook cells
+    # retain LF. Accept a representation only when its full saved hash matches.
+    normalized = [data.replace(b'\r\n', b'\n') for data in candidates]
+    candidates += normalized + [data.replace(b'\n', b'\r\n') for data in normalized]
     for data in candidates:
         if sha(data) == expected:
             return data
@@ -51,7 +54,7 @@ def git_bytes(repo, commit, name):
 def restore_runtime(source_run, *, repo=ROOT, cache=None):
     """Materialize checksum-identical helpers/reference files outside the workspace.
 
-    Windows CRLF is normalized only when the resulting bytes match the recorded
+    Line endings are restored only when the resulting bytes match the recorded
     SHA256. Actual code differences are restored from the recorded local commit.
     Notebook module cells are read as text, never executed to recover source.
     """
@@ -80,15 +83,17 @@ def restore_runtime(source_run, *, repo=ROOT, cache=None):
         if relative.parent != Path('.') or not name.startswith('fh_') or not name.endswith('.py'):
             raise ValueError('Unexpected saved runtime module')
         try:
-            archived[name] = exact_bytes(repo/'notebooks/runtime'/relative, expected)
+            fallback = git_bytes(repo, commit, f'notebooks/runtime/{name}') if commit else None
+            archived[name] = exact_bytes(repo/'notebooks/runtime'/relative, expected, fallback)
         except ValueError:
             for notebook in sorted((repo/'notebooks').glob('*.ipynb')):
                 for cell in read_json(notebook).get('cells', []):
                     text = ''.join(cell.get('source', []))
                     if text.startswith('%%writefile') and '\n' in text:
                         line, body = text.split('\n', 1)
-                        if line.split('/')[-1].strip('"') == name and sha(body.encode()) == expected:
-                            archived[name] = body.encode()
+                        if line.split('/')[-1].strip('"') == name:
+                            try: archived[name] = exact_bytes(repo/'notebooks/runtime'/relative, expected, body.encode())
+                            except ValueError: pass
             if name not in archived:
                 raise ValueError(f'Exact archived helper unavailable: {name}')
     # Include historical imports such as benchmarks.validation, not just the
@@ -115,7 +120,7 @@ def restore_runtime(source_run, *, repo=ROOT, cache=None):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
     # Untracked/local benchmark utilities can be required by fixture references.
-    for name in ('benchmarks/__init__.py', 'benchmarks/validation.py'):
+    for name in ('benchmarks/__init__.py', 'benchmarks/validation.py', 'benchmarks/datasets.py'):
         target = reference/name
         if not target.exists() and (repo/name).is_file():
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -149,13 +154,35 @@ def remember(source, data, comparison=None, *, cache=None):
     temporary.replace(path)
 
 
+def bundle_catalog(repo=ROOT):
+    entries = []
+    for path in (Path(repo)/'bundles').rglob('bundle.json'):
+        try:
+            m = read_json(path)
+            if m.get('format') != 'hopfield-query-bundle-v1': continue
+            label = f'{m["dataset"]} · seed {m["seed"]} · {m["config"]["epochs"]} ep · {m["source_run"][-8:]}'
+            entries.append(dict(label=label, path=path.parent.resolve(), metadata=m))
+        except (OSError, ValueError, KeyError, TypeError): continue
+    return sorted(entries, key=lambda e:(e['metadata']['config']['profile'].startswith('smoke'),e['label']))
+
+
 def find_and_load(*, repo=ROOT, cache=None, loader=None):
-    from dashboard.service import DashboardService, Unavailable
+    from dashboard.service import open_service, Unavailable
     repo = Path(repo).resolve(); cache = Path(cache or cache_root())
-    loader = loader or DashboardService
+    loader = loader or open_service
     remembered = {}
     try: remembered = read_json(cache/'last_run.json')
     except (OSError, ValueError): pass
+    portable_errors = []
+    catalog = bundle_catalog(repo)
+    catalog.sort(key=lambda e:(not e['metadata']['config']['profile'].startswith('smoke'), str(e['path'])==remembered.get('source')), reverse=True)
+    for entry in catalog:
+        try:
+            smoke = entry['metadata']['config']['profile'].startswith('smoke')
+            service = loader(entry['path'], repo/'data', None, allow_smoke=smoke)
+            remember(entry['path'], repo/'data', None, cache=cache)
+            return AutoSelection(service, entry['path'], repo/'data')
+        except (OSError, ValueError, RuntimeError) as error: portable_errors.append(str(error))
     manifests = set()
     roots = [repo/'reports', repo/'HopfieldMemory', repo/'HopfieldPC/reports']
     roots += [p for p in repo.glob('experiment-id *') if p.is_dir()]
@@ -184,7 +211,8 @@ def find_and_load(*, repo=ROOT, cache=None, loader=None):
     datasets = [p for p in datasets if all((p/'MNIST/raw'/name).is_file() for name in
         ('train-images-idx3-ubyte', 'train-labels-idx1-ubyte', 't10k-images-idx3-ubyte', 't10k-labels-idx1-ubyte'))]
     if not datasets:
-        raise Unavailable('No local MNIST data found. Restore the dataset beside your saved experiment; no training or download was started.')
+        details = '\nRejected imported bundles: ' + '; '.join(portable_errors[:2]) if portable_errors else ''
+        raise Unavailable('No local MNIST data or usable imported model found. Use Import model for a server-trained ZIP, or restore data for a legacy run. No training or download was started.' + details)
     errors = []
     for _, source, cfg in sorted(runs, reverse=True):
         source_hash = sha((source/'manifest.json').read_bytes())

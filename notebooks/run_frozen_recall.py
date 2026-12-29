@@ -39,6 +39,13 @@ def main():
         exec(compile(source, '<frozen-recall-notebook>', 'exec'), namespace)
         if 'config' in tags:
             namespace['CONFIG'].update(device=args.device, batch_size=args.batch_size)
+            if args.source and (args.source.parent/'manifest.json').is_file():
+                manifest_path = args.source.parent/'manifest.json'
+                manifest = json.loads(manifest_path.read_text(encoding='utf8'))
+                protocol = manifest['protocol']
+                namespace['CONFIG']['source_description'] = (
+                    f"{protocol.get('dataset_key',protocol.get('dataset','unspecified dataset'))} frozen CNN; "
+                    f"{protocol['config']['epochs']} epochs; {args.source.name}; run {args.source.parent.name}")
     if not args.pilot_only:
         rows = namespace['recall'].run(namespace['CONFIG'], namespace['OUTPUT_ROOT']/'full')
         print(f'Completed {len(rows)} per-read summary rows.')

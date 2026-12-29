@@ -3,8 +3,9 @@
 Standalone modern Hopfield memory core for the HopfieldPC project.
 
 **Full-data server training, recall, and the desktop query UI:** follow
-[the server setup guide](notebooks/SERVER_SETUP.md). It trains on 55,000 MNIST
-images per seed and exports matching frozen models and all four memory banks.
+[the server setup guide](notebooks/SERVER_SETUP.md). It trains MNIST and Fashion-MNIST
+on 55,000 images per seed, then exports matched model/bank ZIPs for offline CPU
+querying on your PC. Start with [the server notebook](notebooks/server_training_and_export.ipynb).
 
 <p align="justify">
 This repository implements and validates the core Hopfield memory mechanism before integration into FabricPC. It focuses on beta-controlled associative retrieval, tensor-shape validation, diagnostics, synthetic benchmarks, and unit tests.

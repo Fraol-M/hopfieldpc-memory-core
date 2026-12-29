@@ -49,7 +49,7 @@ def _commit_metadata(path, key, filenames, **metadata):
 def split_indices(data, cfg, seed):
     train_x, train_y, test_x, test_y = data
     if not is_smoke(cfg) and (len(train_y) != 60000 or len(test_y) != 10000):
-        raise ValueError('Full profile requires the official MNIST sizes')
+        raise ValueError('Full profile requires the official 60,000 training / 10,000 test images')
     classes = cfg['num_classes']
     if set(train_y.unique().tolist()) != set(range(classes)) or set(test_y.unique().tolist()) != set(range(classes)):
         raise ValueError('Dataset classes do not match the protocol')
@@ -85,14 +85,16 @@ def split_indices(data, cfg, seed):
 
 
 class Experiment:
-    def __init__(self, cfg, output_root, data_dir, resume_run=None, data=None):
+    def __init__(self, cfg, output_root, data_dir, resume_run=None, data=None, dataset='mnist'):
+        from benchmarks.datasets import DATASETS, dataset_key, load_dataset
+        self.dataset = dataset_key(dataset)
         self.cfg = deepcopy(validate_config(cfg))
         self._cfg_hash = digest(self.cfg)
         torch.set_num_threads(cfg['threads'])
         self.preflight = run_correctness_checks()
         if data is not None and not is_smoke(cfg):
             raise ValueError('Injected synthetic data is allowed only in the smoke profile')
-        self.data = tuple(data) if data is not None else load_mnist(data_dir)
+        self.data = tuple(data) if data is not None else load_dataset(self.dataset, data_dir, download=True)
         for x, y in ((self.data[0], self.data[1]), (self.data[2], self.data[3])):
             if x.ndim != 4 or x.shape[1:] != (1, 28, 28) or y.shape != (len(x),):
                 raise ValueError('Expected MNIST image and label shapes')
@@ -107,7 +109,9 @@ class Experiment:
                                    'cpu' if requested == 'auto' else requested)
         environment = environment_info(self.device)
         self.protocol = dict(config=self.cfg, source=self.identity, data_sha256=array_hash(*self.data),
-                             dataset='synthetic_fixture' if data is not None else 'MNIST',
+                             dataset='synthetic_fixture' if data is not None else DATASETS[self.dataset]['name'],
+                             dataset_key=self.dataset, preprocessing=DATASETS[self.dataset]['normalization'],
+                             class_names=DATASETS[self.dataset]['classes'],
                              resolved_device=str(self.device),
                              device_name=environment['gpu_model'] if self.device.type == 'cuda' else environment['cpu_model'],
                              environment=environment,
@@ -166,7 +170,8 @@ class Experiment:
         train_x, train_y, test_x, test_y = self.data
         tx, ty = train_x[ids['train']], train_y[ids['train']]
         vx, vy = train_x[ids['val']], train_y[ids['val']]
-        model = build_baseline_net(seed).to(self.device)
+        from benchmarks.datasets import build_dataset_model
+        model = build_dataset_model(seed, self.dataset).to(self.device)
         meta = _cache_metadata(root/'model.json', key)
         if meta:
             state = torch.load(root/'model.pt', map_location=self.device, weights_only=True)

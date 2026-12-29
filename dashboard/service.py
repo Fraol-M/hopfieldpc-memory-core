@@ -32,6 +32,13 @@ class Unavailable(ValueError):
     """A saved measurement, query, or compatible setting is unavailable."""
 
 
+def open_service(source, data_dir=None, comparison=None, **kwargs):
+    if (Path(source)/'bundle.json').is_file():
+        from dashboard.portable import PortableService
+        return PortableService(source, allow_smoke=kwargs.get('allow_smoke', False))
+    return DashboardService(source, data_dir, comparison, **kwargs)
+
+
 @dataclass(frozen=True, order=True)
 class Setting:
     kind: str
@@ -139,7 +146,7 @@ class DashboardService:
             count = len(matches); index = min(index, count-1)
             test_id = int(matches[index]); label = int(labels[test_id])
             clean = image_tensor(images[test_id])
-            source_name = f'MNIST test ID {test_id}'
+            source_name = f'{getattr(self,"dataset_name","MNIST")} test ID {test_id}'
         else:
             count, index, test_id = 1, 0, None
             clean = image_tensor(image)
@@ -147,8 +154,10 @@ class DashboardService:
         with torch.inference_mode():
             noisy = clean.clone() if kind == 'clean' else self.module.corrupt_images(
                 clean, kind, level, torch.Generator().manual_seed(noise_seed))
+        names = getattr(self, 'class_names', [str(i) for i in range(10)])
         return dict(clean=clean[0].numpy().copy(), noisy=noisy[0].numpy().copy(),
                     label=label, source_name=source_name, test_id=test_id, index=index,
+                    label_name=None if label is None else names[label],
                     count=count, kind=kind, level=level, noise_seed=noise_seed,
                     inverted=bool(invert), uploaded=image is not None)
 
@@ -174,7 +183,7 @@ class DashboardService:
             def prediction(state):
                 probs = torch.softmax(model.head(state), dim=1)[0]
                 selected = int(probs.argmax())
-                return dict(prediction=selected, confidence=float(probs[selected]),
+                return dict(prediction=selected, prediction_name=getattr(self,'class_names',[str(i) for i in range(10)])[selected], confidence=float(probs[selected]),
                             probabilities=probs.cpu().numpy().copy(),
                             correct=None if label is None else selected == label)
             results = {}
@@ -198,8 +207,10 @@ class DashboardService:
                     states=np.stack(states), retrieved_vector=retrieved, top_index=top,
                     top_weight=float(weights[top]), top_label=int(bank['labels'][top]),
                     top_image=bank['images'][top].copy(), top_source_id=int(bank['preview_source_ids'][top]),
+                    top_label_name=getattr(self,'class_names',[str(i) for i in range(10)])[int(bank['labels'][top])],
                     proxy=bank['proxy'], output_preview=self.reader.reader.data[0][preview_id].numpy().copy(),
-                    output_preview_id=preview_id, output_preview_label=int(train['labels'][nearest]))
+                    output_preview_id=preview_id, output_preview_label=int(train['labels'][nearest]),
+                    output_preview_label_name=getattr(self,'class_names',[str(i) for i in range(10)])[int(train['labels'][nearest])])
             return dict(preview=preview, direct=prediction(query), methods=results,
                         query_vector=query[0].cpu().numpy().copy(), seed=seed, k=k,
                         beta=beta, steps=steps)
