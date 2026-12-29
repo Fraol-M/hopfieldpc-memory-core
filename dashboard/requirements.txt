@@ -1,0 +1,6 @@
+# Install the repository requirements first, then these dashboard dependencies.
+matplotlib>=3.8,<4
+pandas>=2.2,<4
+scipy>=1.11,<2
+psutil>=5.9,<8
+kmedoids==0.5.4

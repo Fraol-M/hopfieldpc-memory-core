@@ -1,11 +1,15 @@
 # Run frozen-memory recall from the fork
 
+To replace the bundled smoke model with a full 55,000-image training run, follow
+[SERVER_SETUP.md](SERVER_SETUP.md) first. The server launcher trains the baseline,
+builds all four banks, and exports both classifier and recall inputs.
+
 This branch includes the standalone notebook, embedded/readable runtime, server
 launcher, dependencies, tests, and the available frozen MNIST smoke exports for
 K-means, Herding, K-center, and K-medoids.
 
 **The included data has 320 training embeddings and four 80-vector banks.**
-It came from the one-epoch `smoke_v2` run. It is an execution check, not evidence
+It came from the saved five-epoch `smoke_v2` run. It is an execution check, not evidence
 for the full 55,000-vector experiment. Original files and checksums are recorded
 in `recall_assets/smoke_seed_0/provenance.json`.
 

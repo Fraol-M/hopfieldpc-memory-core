@@ -1,0 +1,224 @@
+"""Matplotlib figures for the native Tk window; no browser or pyplot state."""
+import numpy as np
+from matplotlib.figure import Figure
+from dashboard.service import ALL_METHODS, METHODS, COLORS, NAMES, aggregate_accuracy
+
+
+def polish(fig):
+    """Shared presentation only; preserve every plotted value and axis limit."""
+    fig.set_facecolor('#ffffff')
+    if fig._suptitle is not None:
+        fig._suptitle.set_fontsize(11)
+        fig._suptitle.set_color('#344054')
+    for ax in fig.axes:
+        ax.set_facecolor('#ffffff')
+        ax.tick_params(labelsize=9, colors='#667085')
+        if ax.title.get_color() in ('black', 'k', '#000000'): ax.title.set_color('#344054')
+        ax.title.set_fontsize(10)
+        ax.xaxis.label.set_color('#667085')
+        ax.yaxis.label.set_color('#667085')
+        for side in ('top', 'right'): ax.spines[side].set_visible(False)
+        for side in ('bottom', 'left'): ax.spines[side].set_color('#d0d5dd')
+    return fig
+
+
+def figure(title, columns=1, height=4.8):
+    fig = Figure(figsize=(12, height), layout='constrained')
+    axes = fig.subplots(1, columns, squeeze=False)[0]
+    fig.suptitle(title, fontsize=12)
+    return fig, axes
+
+
+def query_preview(preview):
+    fig, axes = figure('Live image preview', 2, height=4.6)
+    for ax, title, pixels in zip(axes, ['Original input', 'Noisy input sent to the CNN'],
+                                 [preview['clean'], preview['noisy']]):
+        ax.imshow(pixels.squeeze(), cmap='gray', vmin=0, vmax=1)
+        ax.set_title(title); ax.axis('off')
+    truth = 'unknown' if preview['label'] is None else str(preview['label'])
+    fig.suptitle(f'{preview["source_name"]} · label {truth} · {preview["kind"]} {preview["level"]:g}\n'
+                 'Preview only — press Query all banks to run frozen inference.', fontsize=11)
+    return fig
+
+
+def live_query(result, mode='Retrieved memories'):
+    """Four compact result cards; input and noise controls live in the left pane."""
+    if mode not in ('Retrieved memories', 'Attention', 'Output previews'):
+        raise ValueError('Unknown live result mode')
+    fig = Figure(figsize=(6.4, 5.4), layout='constrained')
+    axes = fig.subplots(2, 2)
+    for ax, method in zip(axes.flat, METHODS):
+        detail = result['methods'][method]
+        verdict = 'Label unknown' if detail['correct'] is None else 'Correct' if detail['correct'] else 'Wrong'
+        color = '#667085' if detail['correct'] is None else '#13795b' if detail['correct'] else '#b42318'
+        ax.set_title(f'{NAMES[method]} · predicts {detail["prediction"]}\n{verdict} · head confidence {detail["confidence"]:.1%}', color=color, fontsize=10)
+        if mode == 'Attention':
+            colors = [COLORS[method] if i == detail['top_index'] else '#d0d5dd' for i in range(len(detail['weights']))]
+            ax.bar(range(len(detail['weights'])), detail['weights'], color=colors, width=1)
+            ax.set(xlabel='Memory index', ylabel='Attention weight', ylim=(0, 1))
+            ax.tick_params(labelsize=8)
+            continue
+        if mode == 'Output previews':
+            pixels = detail['output_preview']
+            caption = f'Nearest training image · digit {detail["output_preview_label"]}\nTrain ID {detail["output_preview_id"]} · not a reconstruction'
+        else:
+            pixels = detail['top_image']
+            kind = 'Center proxy' if detail['proxy'] else 'Stored exemplar'
+            caption = f'{kind} #{detail["top_index"]} · digit {detail["top_label"]}\nMemory attention: {detail["top_weight"]:.1%}'
+        ax.imshow(pixels.squeeze(), cmap='gray', vmin=0, vmax=1)
+        ax.set_xlabel(caption, fontsize=8)
+        ax.set_xticks([]); ax.set_yticks([])
+    return fig
+
+
+def accuracy(rows, axis='level', zoom=False):
+    stats = aggregate_accuracy(rows, axis)
+    fig, (ax,) = figure('Accuracy across saved seeds · error bars show sample SD')
+    for method in ALL_METHODS:
+        values = stats[stats.method.eq(method)].sort_values(axis)
+        if not values.empty:
+            ax.errorbar(values[axis], values['mean']*100, yerr=values['std']*100,
+                label=NAMES[method], color=COLORS[method], marker='o',
+                linestyle='--' if method == 'direct' else '-', capsize=3)
+    labels = dict(level='Corruption strength', k='Memories per digit', beta='Beta', steps='Retrieval steps')
+    low = max(0., float(((stats['mean']-stats['std'])*100).min())-1)
+    high = min(100., float(((stats['mean']+stats['std'])*100).max())+1)
+    ax.set(xlabel=labels[axis], ylabel='Accuracy (%)' + (' · zoomed axis' if zoom else ''), ylim=(low, high) if zoom else (0, 100))
+    ax.grid(alpha=.2); ax.legend(fontsize=9)
+    return fig
+
+
+def confusion(matrices):
+    maximum = max(int(matrix.max()) for matrix in matrices.values())
+    fig, axes = figure('Confusion matrices · same examples and color scale', 5)
+    for ax, method in zip(axes, ALL_METHODS):
+        matrix = matrices[method]
+        image = ax.imshow(matrix, vmin=0, vmax=maximum, cmap='Blues')
+        ax.set(title=f'{NAMES[method]}\n{np.trace(matrix)/matrix.sum():.2%}', xlabel='Predicted', ylabel='True', xticks=range(10), yticks=range(10))
+        ax.tick_params(labelsize=8)
+    fig.colorbar(image, ax=list(axes), label='Count', shrink=.65)
+    return fig
+
+
+def example(sample):
+    fig = Figure(figsize=(12, 11), layout='constrained')
+    grid = fig.add_gridspec(5, 4)
+    for column, (name, pixels) in enumerate([('Clean', sample['clean']), ('Evaluated input', sample['noisy'])]):
+        ax = fig.add_subplot(grid[0, column]); ax.imshow(pixels.squeeze(), cmap='gray', vmin=0, vmax=1)
+        ax.set_title(name); ax.axis('off')
+    text = fig.add_subplot(grid[0, 2:]); text.axis('off')
+    text.text(.05, .8, f'True digit: {sample["label"]}\nCNN prediction: {sample["direct"]}\nTest ID: {sample["source_id"]}', va='top', fontsize=14)
+    for column, method in enumerate(METHODS):
+        detail = sample['methods'][method]
+        ax = fig.add_subplot(grid[1, column]); ax.bar(range(10), detail['class_attention'], color=COLORS[method])
+        ax.set(title=f'{NAMES[method]}: predicts {detail["prediction"]}', ylim=(0, 1), xticks=range(10), xlabel='Memory class', ylabel='Attention mass')
+        ax.tick_params(labelsize=8)
+        for row, memory in enumerate(detail['memories']):
+            ax = fig.add_subplot(grid[row+2, column]); ax.imshow(memory['image'].squeeze(), cmap='gray', vmin=0, vmax=1)
+            label = 'Center proxy (not the center)' if memory['proxy'] else 'Selected training exemplar'
+            ax.set_title(f'{label}\nDigit {memory["label"]} · train ID {memory["source_id"]} · weight {memory["weight"]:.3f}', fontsize=9); ax.axis('off')
+    fig.suptitle(sample['setting']+'\nFinal-step attention is routing mass, not classifier confidence.', fontsize=12)
+    return fig
+
+
+def training(history):
+    fig, axes = figure('CNN learning curves · each seed shown separately', 2)
+    for seed, values in history.groupby('seed'):
+        axes[0].plot(values.epoch, values.direct_loss, 'o-', label=f'Seed {seed}')
+        axes[1].plot(values.epoch, values.clean_val_accuracy*100, 'o-', label=f'Seed {seed}')
+    axes[0].set(xlabel='Epoch', ylabel='Cross entropy', title='Training loss')
+    axes[1].set(xlabel='Epoch', ylabel='Accuracy (%)', title='Clean validation accuracy', ylim=(0, 100))
+    for ax in axes: ax.legend(); ax.grid(alpha=.2)
+    return fig
+
+
+def geometry(pca):
+    fig, axes = figure(f'Shared training-only PCA · {pca["explained_variance_ratio"].sum():.1%} variance shown', 4)
+    background = pca['background']
+    sample = background[np.linspace(0, len(background)-1, min(2000, len(background)), dtype=int)]
+    for i, (ax, method) in enumerate(zip(axes, METHODS)):
+        ax.scatter(*sample.T, color='#cbd5e1', s=3, rasterized=True)
+        ax.scatter(*pca['representatives'][i].T, color=COLORS[method], s=65, marker='X' if method=='kmeans' else 'o', edgecolors='#111827')
+        ax.set(title=NAMES[method], xlabel='PC1', ylabel='PC2', xlim=pca['limits'][:, 0], ylim=pca['limits'][:, 1])
+    return fig
+
+
+def costs(frame):
+    metrics = [('construction_seconds', 'Selection time (s)', 1), ('incremental_peak_rss_bytes', 'Incremental peak RAM (MiB)', 2**20), ('prototype_vector_bytes', 'Vector storage (KiB)', 2**10)]
+    fig, axes = figure('Main-budget construction costs · dots show individual seeds', 3)
+    for ax, (metric, label, scale) in zip(axes, metrics):
+        for i, method in enumerate(METHODS):
+            values = frame[frame.method.eq(method)][metric]/scale
+            ax.bar(i, values.mean(), color=COLORS[method]); ax.scatter(np.full(len(values), i), values, color='#111827', s=20, zorder=3)
+        ax.set(ylabel=label, xticks=range(4), xticklabels=[NAMES[m] for m in METHODS]); ax.tick_params(axis='x', labelrotation=25, labelsize=8)
+    return fig
+
+
+def memory_gallery(bank, digit=None):
+    labels = bank['labels']
+    digits = list(range(10)) if digit is None else [digit]
+    columns = min(8, bank['k'])
+    per_digit_rows = int(np.ceil(bank['k']/columns))
+    rows = len(digits)*per_digit_rows
+    fig = Figure(figsize=(12, max(3, rows*1.3)), layout='constrained')
+    axes = fig.subplots(rows, columns, squeeze=False)
+    fig.memory_axes = {}
+    for ax in axes.flat: ax.axis('off')
+    for group, label in enumerate(digits):
+        for rank, i in enumerate(np.flatnonzero(labels==label)):
+            ax = axes[group*per_digit_rows+rank//columns, rank%columns]
+            ax.imshow(bank['images'][i].squeeze(), cmap='gray', vmin=0, vmax=1)
+            ax.set_title(f'#{i}', fontsize=8, color='#667085', pad=3)
+            if rank == 0:
+                ax.text(-.12, .5, f'Digit {label}', transform=ax.transAxes,
+                        rotation=90, ha='right', va='center', fontsize=9, color='#344054')
+            fig.memory_axes[ax] = int(i)
+    # Provenance, synthetic-center notes, and click guidance live in the caption;
+    # source IDs and full vector details remain available in the inspector.
+    return fig
+
+
+def memory_detail(bank, index):
+    fig, axes = figure(f'{NAMES[bank["method"]]} · memory #{index} · digit {bank["labels"][index]}', 2)
+    axes[0].imshow(bank['images'][index].squeeze(), cmap='gray', vmin=0, vmax=1)
+    axes[0].set_title('Center image preview' if bank['proxy'] else 'Actual selected training image')
+    axes[0].set_xlabel(f'Training ID {bank["preview_source_ids"][index]}'); axes[0].set_xticks([]); axes[0].set_yticks([])
+    image = axes[1].imshow(bank['values'][index].reshape(8, 8), cmap='coolwarm')
+    axes[1].set(title='Actual stored 64D vector (8×8 layout)', xlabel='Feature layout, not image pixels')
+    fig.colorbar(image, ax=axes[1], label='Raw feature value')
+    return fig
+
+
+def retrieval_walkthrough(detail):
+    sample, bank = detail['sample'], detail['bank']
+    fig = Figure(figsize=(12, 12), layout='constrained')
+    grid = fig.add_gridspec(5, 4)
+    inputs = [('1. Original image', sample['clean']), ('2. Noisy input to CNN', sample['noisy'])]
+    for col, (title, image) in enumerate(inputs):
+        ax = fig.add_subplot(grid[0, col]); ax.imshow(image.squeeze(), cmap='gray', vmin=0, vmax=1)
+        ax.set_title(title); ax.axis('off')
+    ax = fig.add_subplot(grid[0, 2:]); ax.axis('off')
+    ax.text(0, .9, f'Truth: {sample["label"]}\nCNN: {sample["direct"]}\nHopfield + head: {detail["prediction"]}\nTest ID: {sample["source_id"]}\nPreview ID: {detail["preview_source_id"]}\nPreview digit: {detail["preview_label"]}', va='top', fontsize=12)
+    vectors = [detail['clean_vector'], detail['noisy_vector'], detail['retrieved_vector']]
+    lo, hi = min(v.min() for v in vectors), max(v.max() for v in vectors)
+    vector_axes = []
+    for col, (name, vector) in enumerate(zip(['Clean 64D features', 'Noisy 64D query', '4. Actual retrieved 64D vector'], vectors)):
+        ax = fig.add_subplot(grid[3, col]); image = ax.imshow(vector.reshape(8, 8), cmap='coolwarm', vmin=lo, vmax=hi)
+        ax.set_title(name, fontsize=10); ax.set_xticks([]); ax.set_yticks([])
+        vector_axes.append(ax)
+    fig.colorbar(image, ax=vector_axes, shrink=.7, label='Raw feature value')
+    ax = fig.add_subplot(grid[3, 3]); ax.imshow(detail['preview_image'].squeeze(), cmap='gray', vmin=0, vmax=1)
+    ax.set_title('5. Retrieved-vector image preview\nNearest training image, not reconstruction', fontsize=9); ax.axis('off')
+    ax = fig.add_subplot(grid[1, :])
+    ax.bar(range(len(detail['weights'])), detail['weights'], color=[COLORS[bank['method']]]*len(detail['weights']))
+    ax.set(title='3. Attention over every stored memory (all digit classes compete)', xlabel='Stored memory index', ylabel='Attention weight', ylim=(0, 1))
+    ranked = np.argsort(-detail['weights'], kind='stable')[:4]
+    for col, i in enumerate(ranked):
+        ax = fig.add_subplot(grid[2, col]); ax.imshow(bank['images'][i].squeeze(), cmap='gray', vmin=0, vmax=1)
+        kind = 'center preview' if bank['proxy'] else 'stored exemplar'
+        ax.set_title(f'#{i}, digit {bank["labels"][i]} · {kind}\nweight {detail["weights"][i]:.3f}', fontsize=10); ax.axis('off')
+    ax = fig.add_subplot(grid[4, :])
+    ax.plot(range(len(detail['states'])), detail['states'], alpha=.4, linewidth=.7)
+    ax.set(title='Exact feature trajectory through retrieval updates', xlabel='Step (0 = noisy query)', ylabel='Raw feature value')
+    fig.suptitle(f'{NAMES[detail["method"]]} · {sample["setting"]}\nRetrieved state = attention-weighted memory features.\n8×8 layouts are features, not pixels. Image previews are not reconstructions.', fontsize=11)
+    return fig

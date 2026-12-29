@@ -158,6 +158,8 @@ def test_bundled_exports_and_server_launcher(tmp_path):
     bundle = ROOT/'recall_assets/smoke_seed_0'
     provenance = json.loads((bundle/'provenance.json').read_text(encoding='utf8'))
     assert provenance['profile'] == 'smoke_v2'
+    model_metadata = json.loads((bundle/'model.json').read_text(encoding='utf8'))
+    assert provenance['epochs'] == model_metadata['selected_epoch'] == 5
     for name, expected in provenance['files_sha256'].items():
         assert hashlib.sha256((bundle/name).read_bytes()).hexdigest() == expected
     assert recall.load_bank(bundle/'embeddings.npz')['values'].shape == (320, 64)

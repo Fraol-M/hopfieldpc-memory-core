@@ -1,0 +1,5 @@
+# Preserve the server's working CUDA PyTorch installation; no forced upgrades.
+-e .
+-r notebooks/requirements-recall.txt
+-r dashboard/requirements.txt
+torchvision>=0.17

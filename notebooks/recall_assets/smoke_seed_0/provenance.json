@@ -3,7 +3,7 @@
   "purpose": "execution_check_only",
   "dataset": "MNIST",
   "seed": 0,
-  "epochs": 1,
+  "epochs": 5,
   "training_embeddings": 320,
   "embedding_dim": 64,
   "memories_per_class": 8,
