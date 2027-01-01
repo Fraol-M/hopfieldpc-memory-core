@@ -1,2 +1,3 @@
 # Preserve checksum-verified exported assets byte-for-byte across platforms.
 notebooks/recall_assets/** -text
+notebooks/start_phase1.sh text eol=lf

@@ -3,3 +3,5 @@
 -r notebooks/requirements-recall.txt
 -r dashboard/requirements.txt
 torchvision>=0.17
+pyarrow>=15
+Pillow>=10

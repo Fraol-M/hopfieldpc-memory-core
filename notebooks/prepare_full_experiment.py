@@ -1,4 +1,4 @@
-"""Train MNIST/Fashion-MNIST on the server and export offline query bundles."""
+"""Train an MNIST-family dataset and export offline query bundles."""
 import argparse
 import csv
 import json
@@ -139,7 +139,7 @@ def main():
     parser.add_argument('--output-root', type=Path, default=ROOT/'reports/full_memory')
     parser.add_argument('--resume', help='Exact run folder, or latest under output-root')
     parser.add_argument('--smoke', action='store_true', help='Explicit installation check only: 320 images, one epoch')
-    parser.add_argument('--datasets', nargs='+', choices=['mnist','fashion-mnist'], default=['mnist','fashion-mnist'])
+    parser.add_argument('--datasets', nargs='+', choices=['mnist','fashion-mnist','kmnist'], default=['mnist','fashion-mnist'])
     parser.add_argument('--epochs', type=int, default=20)
     parser.add_argument('--seeds', type=int, nargs='+', default=[0,1,2])
     parser.add_argument('--min-validation-accuracy', type=float, help='Override export quality gate (0 to 1); default MNIST .97, Fashion-MNIST .85')

@@ -15,6 +15,7 @@ import pandas as pd
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
 from matplotlib.backend_bases import FigureCanvasBase
 from dashboard import charts
+from benchmarks.placements import LAYER_NAMES
 from dashboard.query import NOISE_NAMES, load_image
 from dashboard.service import DashboardService, open_service, Unavailable, Setting, METHODS, NAMES, ALL_METHODS, aggregate_accuracy
 
@@ -23,6 +24,7 @@ METHOD_VIEWS = ('Stored memories', 'Retrieval walkthrough')
 EXAMPLE_VIEWS = ('Retrieval walkthrough', 'Example inspector')
 TABS = {'Live query': 'Live query', 'Stored memories': 'Memories', 'Overview': 'Accuracy', 'Recall': 'Recall',
         'Training': 'Training', 'Computational cost': 'Build costs'}
+PLACEMENTS = {'All layers': 'all', **{name: layer for layer, name in LAYER_NAMES.items()}}
 
 
 @dataclass
@@ -35,8 +37,9 @@ class ViewResult:
     detail: object = None
 
 
-def prepare_view(service, view, setting, seed, digit, outcome, method, zoom, axis, index=0, memory_method='kmeans', query=None):
+def prepare_view(service, view, setting, seed, digit, outcome, method, zoom, axis, index=0, memory_method='kmeans', query=None, layer='L8'):
     """Worker calculations; no Tk calls or experiment writes."""
+    multi = getattr(service, 'multilayer', False)
     if view == 'Live query':
         options = dict(query or {})
         preview_only = options.pop('preview_only', False)
@@ -45,7 +48,8 @@ def prepare_view(service, view, setting, seed, digit, outcome, method, zoom, axi
             return ViewResult(lambda: charts.query_preview(preview),
                 caption='Noise preview only. Press Query all banks to compare the same input across all four methods.',
                 index=preview['index'], count=preview['count'], detail=dict(preview=preview, result=None))
-        result = service.query_memory(preview, seed, setting.k, setting.beta, setting.steps)
+        args = (preview, seed, setting.k, setting.beta, setting.steps)
+        result = service.query_layers(*args, layer) if multi else service.query_memory(*args)
         return ViewResult(lambda: charts.live_query(result),
             caption='Same query across all banks · single-image correctness, not dataset accuracy.',
             index=preview['index'], count=preview['count'], detail=dict(preview=preview, result=result))
@@ -56,12 +60,18 @@ def prepare_view(service, view, setting, seed, digit, outcome, method, zoom, axi
                           f'{epochs} training epochs. Validation accuracy uses clean images.')
     if view == 'Computational cost':
         costs = service.costs()
+        if multi:
+            if layer != 'all':
+                costs = costs[costs.layer.eq(layer)]
+            return ViewResult(lambda: charts.layer_costs(costs), costs,
+                'Server measurements per seed. L1 and L5 use class batches. L8 build costs come from the original CPU run. Latency includes the CNN.')
         return ViewResult(lambda: charts.costs(costs), costs,
                           'Time and memory used to build each bank after training. Peak RAM is sampled.')
     if setting is None:
         raise Unavailable('This view requires saved query inputs. Training and construction views may still be available.')
     if view == 'Stored memories':
-        bank = service.memory_bank(seed, setting.k, memory_method)
+        bank = (service.memory_bank(seed, setting.k, memory_method, layer) if multi
+                else service.memory_bank(seed, setting.k, memory_method))
         selected = [i for i, label in enumerate(bank['labels']) if digit is None or label == digit]
         table = pd.DataFrame([dict(memory_index=i, digit=int(bank['labels'][i]),
             stored_source_id=int(bank['source_ids'][i]), preview_source_id=int(bank['preview_source_ids'][i]),
@@ -69,7 +79,7 @@ def prepare_view(service, view, setting, seed, digit, outcome, method, zoom, axi
             stored_vector_prediction=int(bank['predictions'][i])) for i in selected])
         description = 'K-means shows the training image nearest each center.' if bank['proxy'] else 'Each image is a stored example.'
         return ViewResult(lambda: charts.memory_gallery(bank, digit), table,
-            f'{len(selected)} memories. {description} Select an image to inspect its 64 features.', detail=bank)
+            f'{len(selected)} memories. {description} Select an image to inspect its {bank["values"].shape[1]:,} features.', detail=bank)
     if view == 'Retrieval walkthrough':
         matches = service.examples(seed, setting, digit=digit, outcome=outcome, method=method)
         if not len(matches): raise Unavailable('No images match this digit / outcome filter.')
@@ -84,7 +94,14 @@ def prepare_view(service, view, setting, seed, digit, outcome, method, zoom, axi
             index, len(matches), detail)
     context = f'{setting.kind} {setting.level:g} · {setting.k} memories/digit · beta {setting.beta:g} · {setting.steps} steps'
     if view == 'Overview':
-        rows = service.metrics(setting)
+        if multi and layer == 'all':
+            rows = service.rows
+            selected = rows[rows.kind.eq(setting.kind) & rows.level.eq(setting.level)].copy()
+            direct = selected[selected.method.eq('direct')].accuracy.item()
+            selected['gain_pp'] = (selected.accuracy-direct) * 100
+            return ViewResult(lambda: charts.layer_accuracy(selected, direct), selected,
+                f'Direct CNN {direct:.2%}   /   {int(selected.n.iloc[0]):,} test images   /   β {setting.beta:g}   /   one read. Choose one layer for a noise curve.')
+        rows = service.metrics(setting, layer=layer) if multi else service.metrics(setting)
         current = rows[rows.kind.eq(setting.kind) & rows.level.eq(setting.level)]
         direct = current[current.method.eq('direct')][['seed', 'accuracy']].rename(columns={'accuracy': 'cnn_accuracy'})
         paired = current.merge(direct, on='seed', how='left', validate='many_to_one')
@@ -260,10 +277,17 @@ class DashboardApp:
         ttk.Label(self.dataset_group, text='Model', style='CardMuted.TLabel').pack(side='left', padx=(0, 8))
         self.dataset_choice = tk.StringVar()
         self.dataset_combo = ttk.Combobox(self.dataset_group, textvariable=self.dataset_choice,
-            state='readonly', width=23, style='Query.TCombobox')
+            state='readonly', width=30, style='Query.TCombobox')
         self.dataset_combo.pack(side='left')
         self.dataset_combo.bind('<<ComboboxSelected>>', self._dataset_changed)
         self.controls.append(self.dataset_combo)
+        self.layer_box = ttk.Frame(header, style='Surface.TFrame')
+        self.layer = ttk.Combobox(self.layer_box, state='readonly', width=14, style='Query.TCombobox',
+                                  values=list(PLACEMENTS))
+        self.layer.current(0)
+        self.layer.pack(side='left', padx=(0, 12))
+        self.controls.append(self.layer)
+        self.layer.bind('<<ComboboxSelected>>', self._layer_changed)
         self.home_nav = ttk.Frame(header, style='Surface.TFrame')
         self.view = ttk.Combobox(self.home_nav, values=VIEWS, state='readonly', width=23, style='Query.TCombobox')
         self.view.current(0)
@@ -409,6 +433,13 @@ class DashboardApp:
 
     def _choose_recall_folder(self):
         if self.busy: return
+        if getattr(self.service, 'multilayer', False):
+            from tkinter import messagebox
+            messagebox.showinfo('Recall', 'This model includes recall for each layer. Choose a layer in Recall. '
+                                'To open the earlier original-vector sweep, first select its single-layer model.',
+                                parent=self.root)
+            self._switch_view('Recall')
+            return
         if not hasattr(self.service, 'bundle'):
             from tkinter import messagebox
             messagebox.showinfo('Recall', 'Select a trained model first, or import a model ZIP from Menu.', parent=self.root)
@@ -422,6 +453,10 @@ class DashboardApp:
     def _open_recall(self):
         from dashboard.recall import load_recall
         self.applied = dict(view='Recall')
+        if getattr(self.service, 'multilayer', False):
+            layer = PLACEMENTS[self.layer.get()]
+            self._recall_loaded(self.service.recall(layer))
+            return
         if self.recall_report is not None:
             self._recall_changed()
             return
@@ -433,7 +468,7 @@ class DashboardApp:
     def _recall_loaded(self, report):
         self.recall_report = report
         fields = self.recall_fields
-        options = ['Original vectors']
+        options = [] if report.conditions(False).empty else ['Original vectors']
         if not report.conditions(True).empty: options.append('Prototype banks')
         self._choose(fields['bank'], options)
         scopes = [f'Seed {report.seed}']
@@ -693,7 +728,8 @@ class DashboardApp:
             self.update_button.pack(side='right', padx=6)
         if view in (*EXAMPLE_VIEWS, 'Sensitivity'):
             self.advanced_button.pack(side='right', padx=3)
-        if view in ('Overview', 'Sensitivity'):
+        if view in ('Overview', 'Sensitivity') and not (
+                getattr(self.service, 'multilayer', False) and self.layer.get() == 'All layers'):
             self.zoom_button.pack(side='right', padx=6)
         fields = [self.condition, self.capacity, self.beta, self.steps]
         if view in ('Stored memories', 'Memory geometry'):
@@ -756,13 +792,19 @@ class DashboardApp:
         direct = result['direct']
         verdict = 'Unlabeled' if direct['correct'] is None else 'Correct' if direct['correct'] else 'Wrong'
         self.live_input_info.set(f'Direct CNN  ·  {direct["prediction_name"]}  ·  {verdict}  ·  {direct["confidence"]:.1%} confidence')
-        correct = sum(row['correct'] is True for row in result['methods'].values())
-        self.results_title.set('Memory predictions' if preview['label'] is None else f'{correct} of 4 methods correct')
+        outputs = [row for group in result.get('layers', {'one': result}).values()
+                   for row in group['methods'].values()]
+        correct = sum(row['correct'] is True for row in outputs)
+        self.results_title.set('Memory predictions' if preview['label'] is None else f'{correct} of {len(outputs)} correct')
         self.live_hint.set({
             'Top memories': 'Each image shows the most attended memory. K-means uses a nearby training image for its center.',
             'Attention weights': 'Each bar shows the weight of one memory. The highlighted bar has the largest weight.',
             'Nearest images': 'Each image is the closest training example to the returned vector. These are previews, not reconstructions.',
+            'Feature maps': 'Retrieved activations. L1 and L5 show channel means. L8 shows all 64 features in an 8 × 8 grid.',
         }[self.result_mode.get()])
+        if 'layers' in result:
+            measure = 'top attention' if self.result_mode.current() == 1 else 'classifier confidence'
+            self.live_hint.set(f'Cells show prediction, verdict and {measure}. ' + self.live_hint.get())
         self.result_mode.configure(state='readonly')
 
     def _live_mode_changed(self, event=None):
@@ -992,6 +1034,10 @@ class DashboardApp:
 
     def _loaded(self, service):
         self.service = service; cfg = service.cfg
+        self.layer.set('All layers')
+        self.result_mode['values'] = ['Top memories', 'Attention weights',
+                                      'Feature maps' if getattr(service, 'multilayer', False) else 'Nearest images']
+        self.result_mode.current(0)
         names = getattr(service, 'class_names', [str(i) for i in range(10)])
         choices = [str(i) if str(i)==name else f'{i} · {name}' for i,name in enumerate(names)]
         self._choose(self.digit, ['All', *choices], 'All')
@@ -1016,8 +1062,23 @@ class DashboardApp:
         self._dependent_filters()
         self.update_view()
 
+    def _layer_changed(self, event=None):
+        if self.busy or not getattr(self.service, 'multilayer', False):
+            return
+        self.recall_report = None
+        self.update_view()
+
     def _dependent_filters(self, event=None):
         if self.service is None: return
+        if getattr(self.service, 'multilayer', False) and self.view.get() != 'Training':
+            options = list(PLACEMENTS)
+            if self.view.get() in ('Stored memories', 'Recall'):
+                options = options[1:]
+            self._choose(self.layer, options)
+            self.layer_box.pack(side='right')
+        else:
+            self.layer_box.pack_forget()
+        self._layout_header()
         if self.view.get() != 'Recall': self._set_filter_values(event)
         self._sync_query_panel()
         if event is not None and self.view.get() == 'Live query': self._schedule_preview()
@@ -1063,6 +1124,7 @@ class DashboardApp:
             kind, level = condition or ('clean', 0.)
             setting = Setting(kind, level, int(self.capacity.get()), float(self.beta.get()), 1)
         return dict(service=self.service, view=self.view.get(), setting=setting, seed=int(self.seed.get()),
+            layer=PLACEMENTS[self.layer.get()] if getattr(self.service, 'multilayer', False) else 'L8',
             digit=self._class_id(self.digit.get()), outcome=self.outcome.get(),
             method=next(m for m in METHODS if NAMES[m]==self.method.get()), zoom=self.zoom.get(),
             axis={'Memory capacity':'k', 'Beta':'beta', 'Retrieval steps':'steps'}[self.axis.get()],
@@ -1139,7 +1201,8 @@ class DashboardApp:
         if live:
             self._show_query_preview(result.detail['preview'], result.detail['result'])
             data = result.detail['result']
-            mode = ('Retrieved memories', 'Attention', 'Output previews')[self.result_mode.current()]
+            third = 'Feature maps' if getattr(self.service, 'multilayer', False) else 'Output previews'
+            mode = ('Retrieved memories', 'Attention', third)[self.result_mode.current()]
             result.figure = (lambda: charts.live_query(data, mode)) if data is not None else None
             if data is None:
                 ttk.Label(self.live_plot_frame, text='Select Run query to compare all four methods.',

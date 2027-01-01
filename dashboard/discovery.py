@@ -159,8 +159,10 @@ def bundle_catalog(repo=ROOT):
     for path in (Path(repo)/'bundles').rglob('bundle.json'):
         try:
             m = read_json(path)
-            if m.get('format') != 'hopfield-query-bundle-v1': continue
+            if m.get('format') not in ('hopfield-query-bundle-v1', 'hopfield-query-bundle-v2'): continue
             label = f'{m["dataset"]} · seed {m["seed"]}'
+            if m.get('phase') == 1:
+                label += ' · 3 layers'
             if m['config']['profile'].startswith('smoke'):
                 label += ' (smoke test)'
             entries.append(dict(label=label, path=path.parent.resolve(), metadata=m))
@@ -187,7 +189,8 @@ def find_and_load(*, repo=ROOT, cache=None, loader=None):
     except (OSError, ValueError): pass
     portable_errors = []
     catalog = bundle_catalog(repo)
-    catalog.sort(key=lambda e:(not e['metadata']['config']['profile'].startswith('smoke'), str(e['path'])==remembered.get('source')), reverse=True)
+    catalog.sort(key=lambda e:(not e['metadata']['config']['profile'].startswith('smoke'),
+                               e['metadata'].get('phase') == 1, str(e['path'])==remembered.get('source')), reverse=True)
     for entry in catalog:
         try:
             smoke = entry['metadata']['config']['profile'].startswith('smoke')

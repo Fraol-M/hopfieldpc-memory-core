@@ -27,7 +27,23 @@ choose **Menu → Open saved run**. Enter its source folder, the parent of
 **Update view** to apply filter changes. Additional views are available when
 their original inputs are present.
 
-## Recall
+## Three-layer models
+
+Import a [Phase 1 ZIP](../notebooks/PHASE1.md) and select a model marked **3 layers**.
+The dataset and seed stay fixed as you change the layer.
+
+- **Live query** with **All layers** compares 12 predictions on the same image.
+  Rows are layers and columns are memory builders. Each cell uses a separate read.
+  Switch the display to see the top memory, attention weights or returned features.
+  L1 and L5 maps average channels. L8 arranges the 64 features in a square.
+- **Accuracy** compares the 12 paths to the direct CNN on one test condition.
+  Select a single layer to see its noise curves. **Build costs** gives the server
+  measurements for the current seed. Construction hardware differs across layers.
+- **Memories** and **Recall** show one layer at a time. Every ZIP includes
+  self-recall for that seed's 80 prototypes per bank. No other download is needed.
+  To view an earlier 55,000-vector sweep, switch to its original single-layer model.
+
+## Single-layer recall
 
 **Recall** reads completed server summaries for the installed model. Extract the
 recall results ZIP under `artifacts/recall_results_<date>/` or select the extracted

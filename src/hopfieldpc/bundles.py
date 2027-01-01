@@ -14,6 +14,7 @@ import torch
 
 METHODS = ('kmeans', 'herding', 'kcenter', 'kmedoids')
 FORMAT = 'hopfield-query-bundle-v1'
+LAYER_FORMAT = 'hopfield-query-bundle-v2'
 
 
 def sha(path):
@@ -47,12 +48,18 @@ def validate_bundle(folder):
     from benchmarks.datasets import DATASETS, dataset_key
     folder = Path(folder).resolve()
     m = json.loads((folder/'bundle.json').read_text(encoding='utf8'))
-    if m.get('format') != FORMAT or m.get('architecture') != 'cnn-28x28-64-v1':
+    if m.get('format') not in (FORMAT, LAYER_FORMAT) or m.get('architecture') != 'cnn-28x28-64-v1':
         raise ValueError('Unsupported query bundle format/architecture')
     spec = DATASETS[dataset_key(m['dataset_key'])]
     if m['class_names'] != spec['classes'] or m['normalization'] != spec['normalization']:
         raise ValueError('Dataset labels or preprocessing do not match this model contract')
     required = {'weights.pt', 'pixels.npz', 'embeddings.npz'} | {f'banks/{method}.npz' for method in METHODS}
+    if m['format'] == LAYER_FORMAT:
+        from benchmarks.placements import DIMS, bank_path
+        if m.get('layers') != DIMS or m.get('phase') != 1:
+            raise ValueError('Incompatible layer metadata')
+        required.update(bank_path(layer, method) for layer in DIMS for method in METHODS)
+        required.update(['accuracy.csv', 'construction.csv', 'training_history.csv', 'recall.csv'])
     if not required.issubset(m['files']): raise ValueError('Incomplete inference bundle')
     for name, info in m['files'].items():
         path = folder/relative(name)
@@ -61,6 +68,23 @@ def validate_bundle(folder):
         if path.stat().st_size != info['bytes'] or sha(path) != info['sha256']:
             raise ValueError(f'Artifact checksum mismatch: {name}')
     return m
+
+
+def pack_bundle(folder, target, metadata):
+    """Seal a fresh directory with a hash for each file, then publish atomically."""
+    folder, target = Path(folder), Path(target)
+    files = {p.relative_to(folder).as_posix(): dict(bytes=p.stat().st_size, sha256=sha(p))
+             for p in folder.rglob('*') if p.is_file() and p != folder/'bundle.json'}
+    (folder/'bundle.json').write_text(json.dumps(dict(metadata, files=files), indent=2,
+                                                allow_nan=False), encoding='utf8')
+    validate_bundle(folder)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    pending = target.with_suffix('.pending')
+    with zipfile.ZipFile(pending, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=3) as archive:
+        for name in [*files, 'bundle.json']:
+            archive.write(folder/name, name)
+    pending.replace(target)
+    return target
 
 
 def _verify_stage(path):
@@ -137,23 +161,14 @@ def export_bundle(run, seed, output, *, data=None):
                     rows = [row for row in reader if int(row['seed']) == seed]
                 with (folder/name).open('w', newline='', encoding='utf8') as stream:
                     writer = csv.DictWriter(stream, fieldnames=names); writer.writeheader(); writer.writerows(rows)
-        files = {p.relative_to(folder).as_posix():dict(bytes=p.stat().st_size, sha256=sha(p))
-                 for p in folder.rglob('*') if p.is_file()}
         m = dict(format=FORMAT, architecture='cnn-28x28-64-v1', dataset_key=key, dataset=spec['name'],
                  class_names=spec['classes'], normalization=spec['normalization'], seed=seed,
                  config=cfg, training_embeddings=len(ids), source_manifest_sha256=sha(run/'manifest.json'),
-                 model_sha256=model_meta['model_sha256'], source_run=run.name, files=files,
+                 model_sha256=model_meta['model_sha256'], source_run=run.name,
                  validation_accuracy=model_meta['history'][-1]['clean_val_accuracy'],
                  minimum_validation_accuracy=source.get('minimum_validation_accuracy',0.),
                  purpose='Offline frozen inference; no optimizer, training, or downloads required')
-        (folder/'bundle.json').write_text(json.dumps(m, indent=2), encoding='utf8')
-        validate_bundle(folder)
-        pending = output/(stem+'.pending.zip')
-        with zipfile.ZipFile(pending, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=3) as archive:
-            for p in folder.rglob('*'):
-                if p.is_file(): archive.write(p, p.relative_to(folder).as_posix())
-        target = output/(stem+'.zip'); pending.replace(target)
-    return target
+        return pack_bundle(folder, output/(stem+'.zip'), m)
 
 
 def import_bundle(archive_path, destination):

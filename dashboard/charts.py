@@ -3,6 +3,7 @@ import numpy as np
 from matplotlib.figure import Figure
 from matplotlib.patches import FancyBboxPatch
 from dashboard.service import ALL_METHODS, METHODS, COLORS, NAMES, aggregate_accuracy
+from dashboard.layer_charts import grid_query, feature_map, layer_accuracy, layer_costs
 
 
 def polish(fig):
@@ -44,8 +45,10 @@ def query_preview(preview):
 
 def live_query(result, mode='Retrieved memories'):
     """Keep each prediction separate from its memory image and attention weight."""
-    if mode not in ('Retrieved memories', 'Attention', 'Output previews'):
+    if mode not in ('Retrieved memories', 'Attention', 'Output previews', 'Feature maps'):
         raise ValueError('Unknown live result mode')
+    if 'layers' in result:
+        return grid_query(result, mode)
     fig = Figure(figsize=(7.2, 5.4))
     for i, method in enumerate(METHODS):
         detail = result['methods'][method]
@@ -70,7 +73,12 @@ def live_query(result, mode='Retrieved memories'):
               bbox=dict(boxstyle='round,pad=.38', facecolor=fill, edgecolor='none'))
         prediction = detail.get('prediction_name', detail['prediction'])
         label(.5, .21, f'Predicts {prediction}', weight='bold', ha='center', size=11)
-        if mode == 'Attention':
+        if mode == 'Feature maps':
+            ax = fig.add_axes([left+.09*width, bottom+.31*height, .82*width, .46*height])
+            ax.imshow(feature_map(detail['retrieved_vector'], detail['layer']), cmap='viridis', interpolation='nearest')
+            ax.axis('off')
+            caption = f'{detail["layer"]} features'
+        elif mode == 'Attention':
             ax = fig.add_axes([left+.15*width, bottom+.40*height, .78*width, .36*height])
             colors = [COLORS[method] if j == detail['top_index'] else '#b9c5d9' for j in range(len(detail['weights']))]
             ax.bar(range(len(detail['weights'])), detail['weights'], color=colors, width=1)
@@ -271,8 +279,17 @@ def memory_detail(bank, index):
     axes[0].imshow(bank['images'][index].squeeze(), cmap='gray', vmin=0, vmax=1)
     axes[0].set_title('Center image preview' if bank['proxy'] else 'Actual selected training image')
     axes[0].set_xlabel(f'Training ID {bank["preview_source_ids"][index]}'); axes[0].set_xticks([]); axes[0].set_yticks([])
-    image = axes[1].imshow(bank['values'][index].reshape(8, 8), cmap='coolwarm')
-    axes[1].set(title='Actual stored 64D vector (8×8 layout)', xlabel='Feature layout, not image pixels')
+    layer = bank.get('layer', 'L8')
+    vector = bank['values'][index]
+    if layer == 'L8':
+        image = axes[1].imshow(vector.reshape(8, 8), cmap='coolwarm')
+        axes[1].set(title='Actual stored 64D vector (8×8 layout)', xlabel='Feature layout, not image pixels')
+    else:
+        from benchmarks.placements import SHAPES
+        count, h, w = SHAPES[layer]
+        tiles = vector.reshape(count//8, 8, h, w).transpose(0,2,1,3).reshape(-1,8*w)
+        image = axes[1].imshow(tiles, cmap='viridis', interpolation='nearest')
+        axes[1].set(title=f'{layer} · {count} stored feature maps', xlabel=f'{h} × {w} per channel · {len(vector):,} values')
     fig.colorbar(image, ax=axes[1], label='Raw feature value')
     return fig
 

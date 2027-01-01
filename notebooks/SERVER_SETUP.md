@@ -1,5 +1,9 @@
 # Train on the server, query on your PC
 
+**For the three-layer comparison, follow [Phase 1](PHASE1.md).** It reuses the
+existing MNIST and Fashion-MNIST ZIPs and adds KMNIST. The rest of this page
+describes the original single-layer workflow.
+
 The server trains, exports features, constructs memory banks and evaluates them.
 Your PC imports a ZIP and runs frozen CPU inference without a server connection,
 training or dataset downloads. The prototype comparison notebook supported MNIST

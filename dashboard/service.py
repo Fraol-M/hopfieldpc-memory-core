@@ -346,10 +346,12 @@ class DashboardService:
                 self._geometry_cache = (key, self._call('geometry', seed, k, digit))
             return self._geometry_cache[1]
 
-    def metrics(self, setting, axis='level'):
+    def metrics(self, setting, axis='level', layer='L8'):
         if self.rows.empty:
             raise Unavailable('No evaluation tables were exported. Load a completed comparison to view accuracy charts.')
         rows = self.rows.copy()
+        if 'layer' in rows:
+            rows = rows[rows.layer.eq(layer) | rows.method.eq('direct')]
         if axis == 'level':
             family = setting.kind
             if family == 'clean':

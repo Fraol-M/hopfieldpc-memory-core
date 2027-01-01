@@ -268,7 +268,7 @@ def kmeans(
     """Seeded k-means++ / Lloyd on rows of x [N, D]; returns centroids [k, D]."""
     if k >= x.shape[0]:
         raise ValueError(f"k ({k}) must be smaller than the number of points ({x.shape[0]}).")
-    first = torch.randint(0, x.shape[0], (1,), generator=generator)
+    first = torch.randint(0, x.shape[0], (1,), generator=generator, device=x.device)
     centroids = x[first]
     while centroids.shape[0] < k:
         d2 = torch.cdist(x, centroids).min(dim=1).values.pow(2)

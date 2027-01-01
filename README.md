@@ -2,6 +2,11 @@
 
 Standalone modern Hopfield memory core for the HopfieldPC project.
 
+**[Phase 1 · Run the three-layer experiment](notebooks/PHASE1.md)** compares four memory
+builders at early, middle and late CNN layers. Reuse the six trained MNIST and
+Fashion-MNIST models, train KMNIST on the server, then compare all 12 predictions
+per input in the desktop app.
+
 **Full-data server training, recall, and the desktop query UI:** follow
 [the server setup guide](notebooks/SERVER_SETUP.md). It trains MNIST and Fashion-MNIST
 on 55,000 images per seed, then exports matched model/bank ZIPs for offline CPU
