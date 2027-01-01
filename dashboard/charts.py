@@ -1,6 +1,7 @@
 """Matplotlib figures for the native Tk window; no browser or pyplot state."""
 import numpy as np
 from matplotlib.figure import Figure
+from matplotlib.patches import FancyBboxPatch
 from dashboard.service import ALL_METHODS, METHODS, COLORS, NAMES, aggregate_accuracy
 
 
@@ -42,45 +43,131 @@ def query_preview(preview):
 
 
 def live_query(result, mode='Retrieved memories'):
-    """Four compact result cards; input and noise controls live in the left pane."""
+    """Keep each prediction separate from its memory image and attention weight."""
     if mode not in ('Retrieved memories', 'Attention', 'Output previews'):
         raise ValueError('Unknown live result mode')
-    fig = Figure(figsize=(6.4, 5.4), layout='constrained')
-    axes = fig.subplots(2, 2)
-    for ax, method in zip(axes.flat, METHODS):
+    fig = Figure(figsize=(7.2, 5.4))
+    for i, method in enumerate(METHODS):
         detail = result['methods'][method]
-        verdict = 'Label unknown' if detail['correct'] is None else 'Correct' if detail['correct'] else 'Wrong'
-        color = '#667085' if detail['correct'] is None else '#13795b' if detail['correct'] else '#b42318'
-        ax.set_title(f'{NAMES[method]} · predicts {detail.get("prediction_name",detail["prediction"])}\n{verdict} · head confidence {detail["confidence"]:.1%}', color=color, fontsize=10)
-        if mode == 'Attention':
-            colors = [COLORS[method] if i == detail['top_index'] else '#d0d5dd' for i in range(len(detail['weights']))]
-            ax.bar(range(len(detail['weights'])), detail['weights'], color=colors, width=1)
-            ax.set(xlabel='Memory index', ylabel='Attention weight', ylim=(0, 1))
-            ax.tick_params(labelsize=8)
-            continue
-        if mode == 'Output previews':
-            pixels = detail['output_preview']
-            caption = f'Nearest training image · class {detail.get("output_preview_label_name",detail["output_preview_label"])}\nTrain ID {detail["output_preview_id"]} · not a reconstruction'
+        left, bottom = .02 + .49*(i % 2), .515 - .50*(i // 2)
+        width, height = .47, .47
+        fig.add_artist(FancyBboxPatch((left, bottom), width, height, transform=fig.transFigure,
+                       boxstyle='round,pad=0,rounding_size=0.016', facecolor='#fafbfe',
+                       edgecolor='#e4e9f2', linewidth=.9, zorder=-1))
+
+        def label(x, y, text, *, color='#17233c', size=10, **kwargs):
+            fig.text(left+x*width, bottom+y*height, text, va='center', color=color,
+                     fontsize=size, **kwargs)
+
+        if detail['correct'] is None:
+            verdict, color, fill = 'Unlabeled', '#546279', '#eaeef5'
+        elif detail['correct']:
+            verdict, color, fill = 'Correct', '#087155', '#dcf6ec'
         else:
-            pixels = detail['top_image']
-            kind = 'Center proxy' if detail['proxy'] else 'Stored exemplar'
-            caption = f'{kind} #{detail["top_index"]} · class {detail.get("top_label_name",detail["top_label"])}\nMemory attention: {detail["top_weight"]:.1%}'
-        ax.imshow(pixels.squeeze(), cmap='gray', vmin=0, vmax=1)
-        ax.set_xlabel(caption, fontsize=8)
-        ax.set_xticks([]); ax.set_yticks([])
+            verdict, color, fill = 'Wrong', '#b33637', '#ffebeb'
+        label(.05, .89, NAMES[method], weight='bold')
+        label(.95, .89, verdict, ha='right', color=color, size=8, weight='bold',
+              bbox=dict(boxstyle='round,pad=.38', facecolor=fill, edgecolor='none'))
+        prediction = detail.get('prediction_name', detail['prediction'])
+        label(.5, .21, f'Predicts {prediction}', weight='bold', ha='center', size=11)
+        if mode == 'Attention':
+            ax = fig.add_axes([left+.15*width, bottom+.40*height, .78*width, .36*height])
+            colors = [COLORS[method] if j == detail['top_index'] else '#b9c5d9' for j in range(len(detail['weights']))]
+            ax.bar(range(len(detail['weights'])), detail['weights'], color=colors, width=1)
+            ax.set(ylim=(0, 1), yticks=[0, 1], yticklabels=['0', '1'], xmargin=0)
+            caption = f'Top memory #{detail["top_index"]}'
+        else:
+            ax = fig.add_axes([left+.09*width, bottom+.31*height, .82*width, .46*height])
+            if mode == 'Output previews':
+                pixels = detail['output_preview']
+                caption = f'Nearest: {detail.get("output_preview_label_name",detail["output_preview_label"])}'
+            else:
+                pixels = detail['top_image']
+                caption = f'{detail["top_weight"]:.1%} attention'
+            ax.imshow(pixels.squeeze(), cmap='gray', vmin=0, vmax=1, interpolation='nearest')
+            ax.axis('off')
+        label(.5, .09, f'{detail["confidence"]:.1%} confidence   ·   {caption}',
+              size=8, ha='center', color='#576782')
+    return fig
+
+
+def _percent(value):
+    return '<0.01%' if 0 < value < .00005 else f'{value:.2%}'
+
+
+def recall(summary):
+    """Two distinct endpoints of the same three reads, with measured seed spread."""
+    meta = summary.attrs
+    multiple = len(meta['seeds']) > 1
+    scope = f"mean of {len(meta['seeds'])} seeds" if multiple else f"seed {meta['seeds'][0]}"
+    cue = f"noise {meta['noise']:g}" if meta['noise'] else 'exact cue'
+    bank = 'per prototype bank' if meta['prototypes'] else 'original vectors'
+    fig = Figure(figsize=(12, 4.45))
+    fig.text(.03, .93, f"{meta['dataset']}   /   {meta['size']:,} {bank}   /   {cue}   /   β {meta['beta']:g}   /   {scope}",
+             color='#52647f', fontsize=10)
+    for i, (metric, title, description, color) in enumerate([
+        ('selection', 'Correct memory selected', 'How often the target received the most attention', '#5446de'),
+        ('error', 'Vector error', 'Distance from the target as a share of its length. Lower is better.', '#10857f'),
+    ]):
+        left = .03 + .495*i
+        fig.text(left, .82, title, weight='bold', fontsize=14, color='#17233c')
+        fig.text(left, .76, description, fontsize=9, color='#596982')
+        if meta['prototypes']:
+            ax = fig.add_axes([left+.12, .14, .325, .55])
+            values = summary.pivot(index='bank', columns='read', values=metric).loc[list(METHODS)].to_numpy()
+            deviations = summary.pivot(index='bank', columns='read', values=metric+'_sd').loc[list(METHODS)].to_numpy()
+            for row in range(len(METHODS)):
+                for col, value in enumerate(values[row]):
+                    ax.add_patch(FancyBboxPatch((col-.48, row-.46), .96, .92,
+                        boxstyle='round,pad=0,rounding_size=.05', linewidth=0,
+                        facecolor=color, alpha=.04+.17*min(1., value)))
+                    ax.text(col, row-(.13 if multiple else 0), _percent(value), weight='bold',
+                            color='#182742', ha='center', va='center', fontsize=10)
+                    if multiple:
+                        ax.text(col, row+.19, '± '+_percent(deviations[row, col]), fontsize=8,
+                                color='#53627d', ha='center', va='center')
+            ax.set(xlim=(-.5, 2.5), ylim=(3.5, -.5), yticks=range(4), yticklabels=[NAMES[m] for m in METHODS])
+            for spine in ax.spines.values(): spine.set_visible(False)
+        else:
+            ax = fig.add_axes([left+.055, .14, .38, .54])
+            values = summary[metric].to_numpy()
+            deviations = summary[metric+'_sd'].fillna(0.).to_numpy()
+            peak = max(values+deviations)
+            limit = 1. if metric == 'selection' else max(peak, .0001)
+            ax.set_ylim(0, limit*1.16)
+            ax.set_axisbelow(True)
+            ax.grid(axis='y', color='#e8edf5')
+            ax.bar(range(3), values, width=.5, color=color, yerr=deviations if multiple else None,
+                   error_kw=dict(ecolor='#273650', elinewidth=1.3, capsize=5))
+            for j, value in enumerate(values):
+                ax.text(j, value+deviations[j]+.045*limit, _percent(value), fontsize=11,
+                        ha='center', color='#17233c', weight='bold')
+            if metric == 'selection': ax.set_yticks(np.linspace(0, 1, 5))
+            ax.yaxis.set_major_formatter(lambda y, pos: f'{100*y:.3g}%')
+            ax.spines['left'].set_visible(False)
+        ax.set_xticks(range(3), ['Read 1', 'Read 2', 'Read 3'])
+        ax.tick_params(length=0, pad=8)
+    if multiple:
+        meaning = '± indicates' if meta['prototypes'] else 'Error bars show'
+        fig.text(.03, .025, f'{meaning} the sample standard deviation across model seeds.', fontsize=9, color='#596982')
     return fig
 
 
 def accuracy(rows, axis='level', zoom=False):
     stats = aggregate_accuracy(rows, axis)
-    fig, (ax,) = figure('Accuracy across saved seeds · error bars show sample SD')
+    family = {'gaussian': 'Gaussian noise', 'salt_pepper': 'Salt & pepper', 'occlusion': 'Occlusion'}
+    title = family.get(rows.attrs.get('family'), 'Test accuracy')
+    if rows.seed.nunique() > 1: title += '  ·  mean and standard deviation across seeds'
+    fig, (ax,) = figure(title)
     for method in ALL_METHODS:
         values = stats[stats.method.eq(method)].sort_values(axis)
         if not values.empty:
             ax.errorbar(values[axis], values['mean']*100, yerr=values['std']*100,
                 label=NAMES[method], color=COLORS[method], marker='o',
                 linestyle='--' if method == 'direct' else '-', capsize=3)
-    labels = dict(level='Corruption strength', k='Memories per digit', beta='Beta', steps='Retrieval steps')
+    strength = {'gaussian': 'Noise standard deviation', 'salt_pepper': 'Pixel replacement probability',
+                'occlusion': 'Square side length (pixels)'}.get(rows.attrs.get('family'), 'Corruption strength')
+    labels = dict(level=strength, k='Memories per class', beta='Beta', steps='Retrieval steps')
     low = max(0., float(((stats['mean']-stats['std'])*100).min())-1)
     high = min(100., float(((stats['mean']+stats['std'])*100).max())+1)
     ax.set(xlabel=labels[axis], ylabel='Accuracy (%)' + (' · zoomed axis' if zoom else ''), ylim=(low, high) if zoom else (0, 100))
@@ -122,7 +209,7 @@ def example(sample):
 
 
 def training(history):
-    fig, axes = figure('CNN learning curves · each seed shown separately', 2)
+    fig, axes = figure('CNN training', 2)
     for seed, values in history.groupby('seed'):
         axes[0].plot(values.epoch, values.direct_loss, 'o-', label=f'Seed {seed}')
         axes[1].plot(values.epoch, values.clean_val_accuracy*100, 'o-', label=f'Seed {seed}')
@@ -145,7 +232,7 @@ def geometry(pca):
 
 def costs(frame):
     metrics = [('construction_seconds', 'Selection time (s)', 1), ('incremental_peak_rss_bytes', 'Incremental peak RAM (MiB)', 2**20), ('prototype_vector_bytes', 'Vector storage (KiB)', 2**10)]
-    fig, axes = figure('Main-budget construction costs · dots show individual seeds', 3)
+    fig, axes = figure('Memory bank construction', 3)
     for ax, (metric, label, scale) in zip(axes, metrics):
         for i, method in enumerate(METHODS):
             values = frame[frame.method.eq(method)][metric]/scale

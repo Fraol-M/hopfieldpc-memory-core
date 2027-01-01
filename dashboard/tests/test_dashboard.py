@@ -146,7 +146,9 @@ def test_desktop_landing_and_invalid_load(desktop):
 def test_compact_layout_and_focus_preserve_settings(desktop):
     from dashboard.app import ViewResult
     assert not desktop.paths_panel.winfo_manager()
-    assert desktop.view_controls.winfo_manager() == 'pack'
+    assert not desktop.view_controls.winfo_manager()
+    assert desktop.paths_panel.master is desktop.path_dialog
+    assert desktop.path_dialog.state() == 'withdrawn'
     assert str(desktop.sidebar) not in desktop.pane.panes()
     desktop.source.set('saved-run-path')
     desktop.toggle_paths()
@@ -156,8 +158,8 @@ def test_compact_layout_and_focus_preserve_settings(desktop):
     assert not desktop.paths_panel.winfo_manager()
     assert str(desktop.sidebar) not in desktop.pane.panes()
     assert not desktop.caption_label.winfo_manager()
-    assert desktop.update_button.winfo_manager() == 'pack'
-    assert desktop.method_tabs.winfo_manager() == 'pack'
+    assert not desktop.update_button.winfo_manager()
+    assert not desktop.method_tabs.winfo_manager()
     # A new method figure must also render while its caption is hidden.
     desktop.applied = dict(view='Stored memories', memory_method='kmeans')
     desktop._display(ViewResult(lambda: charts.figure('Focus layout check')[0]))
@@ -165,7 +167,8 @@ def test_compact_layout_and_focus_preserve_settings(desktop):
     assert not desktop.caption_label.winfo_manager()
     desktop.toggle_focus()
     assert str(desktop.sidebar) not in desktop.pane.panes()
-    assert desktop.view_controls.winfo_manager() == 'pack'
+    assert desktop.method_tabs.winfo_manager() == 'pack'
+    assert not desktop.view_controls.winfo_manager()
     assert desktop.caption_label.winfo_manager() == 'pack'
     assert desktop.source.get() == 'saved-run-path'
     # Setup stays reachable from focus mode, without losing entered paths.
@@ -174,6 +177,7 @@ def test_compact_layout_and_focus_preserve_settings(desktop):
     assert not desktop.focused and desktop.paths_visible
     assert desktop.source.get() == 'saved-run-path'
     # Advanced filters are optional and restore correctly after focusing a plot.
+    desktop.view.set('Example inspector')
     desktop.toggle_advanced()
     assert str(desktop.sidebar) in desktop.pane.panes()
     desktop.toggle_focus()
@@ -193,7 +197,7 @@ def test_desktop_views_navigation_and_apply_button(service, desktop):
     assert desktop.canvas is not None, desktop.caption.get()
     assert len(desktop.current_table)
     old = desktop.applied
-    desktop.condition.set('gaussian 0.1')
+    desktop.condition.set('Gaussian 0.1')
     desktop._dependent_filters()
     assert desktop.applied == old
     desktop.update_button.invoke()
@@ -284,7 +288,7 @@ def test_native_method_tabs_preserve_query_and_gallery_works_without_queries(ser
     assert popup.winfo_exists()
     popup.destroy()
     desktop.view.set('Retrieval walkthrough')
-    desktop.condition.set('gaussian 0.1'); desktop._dependent_filters()
+    desktop.condition.set('Gaussian 0.1'); desktop._dependent_filters()
     desktop.update_button.invoke(); wait_for_desktop(desktop)
     original = desktop.current_result.detail['sample']
     for method in METHODS[1:]:
@@ -354,7 +358,7 @@ def test_live_query_preview_read_and_navigation(service, desktop, monkeypatch):
     assert len(desktop._query_photos) == 2
     assert len(desktop.current_figure.axes) == 4
     noisy = result['preview']['noisy'].copy()
-    desktop.live_result_mode.set('Attention'); desktop._live_mode_changed()
+    desktop.result_mode.set('Attention weights'); desktop._live_mode_changed()
     assert len(desktop.current_figure.axes[0].patches) == 80
     np.testing.assert_array_equal(desktop.current_result.detail['result']['preview']['noisy'], noisy)
     desktop.next_button.invoke(); wait_for_desktop(desktop)
@@ -369,4 +373,4 @@ def test_live_query_preview_read_and_navigation(service, desktop, monkeypatch):
     desktop.update_button.invoke(); wait_for_desktop(desktop)
     assert desktop.current_figure is not None, desktop.caption.get()
     assert desktop.view_controls.winfo_manager() == 'pack'
-    assert not desktop.home_nav.winfo_manager()
+    assert desktop.home_nav.winfo_manager() == 'pack'

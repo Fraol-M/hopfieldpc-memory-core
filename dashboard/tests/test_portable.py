@@ -90,7 +90,73 @@ def test_corruption_and_archive_traversal_are_rejected(bundles,tmp_path):
     assert not (tmp_path/'outside').exists()
 
 
-def test_ui_switches_models_and_class_names(bundles,monkeypatch):
+def save_recall(folder, model, seed, *, runtime='test'):
+    path = folder / model['dataset_key'] / f'seed_{seed}' / 'full'
+    path.mkdir(parents=True)
+    methods = ('kmeans', 'herding', 'kcenter', 'kmedoids')
+    source = f'training/seed_{seed}'
+    cfg = dict(profile='full', reads=3, scores=['centered_cosine'], seed=0, noise_seed=1729,
+               source=f'{source}/embeddings.npz',
+               extra_banks={m:dict(path=f'{source}/banks/{m}_k8.npz') for m in methods})
+    manifest = dict(config=cfg, runtime_sha256=runtime, center_policy='fixed', row_identity='row',
+                    noise_definition='q=x+sigma*norm(x)*unit_gaussian_direction',
+                    input_sha256=dict(original=model['files']['embeddings.npz']['sha256'],
+                                      **{m:'test' for m in methods}))
+    (path/'manifest.json').write_text(json.dumps(manifest))
+    rows = []
+    for method in ('original', *methods):
+        for noise in [0., .35]:
+            for n in ([10,100] if not noise else [100]) if method == 'original' else [80]:
+                for read in range(1,4):
+                    rows.append(dict(bank=method, n=n, score='centered_cosine', beta=200., noise=noise,
+                                     read=read, tested_rows=n, complete=True, top1_row=1.-.1*(read-1)-.2*seed,
+                                     relative_l2=.01*read))
+    with (path/'summary.csv').open('w', newline='') as stream:
+        writer=csv.DictWriter(stream, fieldnames=rows[0])
+        writer.writeheader()
+        writer.writerows(rows)
+    return path
+
+
+def test_recall_uses_matched_seeds_and_rejects_bad_rows(tmp_path, bundles):
+    from dashboard.recall import load_recall
+    from dashboard.service import Unavailable
+    model=json.loads((bundles/'bundles/mnist/bundle.json').read_text())
+    model['config']['seeds']=[0,1,2]
+    base=tmp_path/'artifacts/recall_results_test'
+    for seed in range(3):
+        current=dict(model, seed=seed, files={'embeddings.npz':dict(sha256=f'features-{seed}')})
+        dest=tmp_path/'bundles'/str(seed)
+        dest.mkdir(parents=True)
+        (dest/'bundle.json').write_text(json.dumps(current))
+        folder=save_recall(base,current,seed)
+        if seed==0:
+            selected=current
+            csv_path=folder/'summary.csv'
+            assert load_recall(selected,tmp_path).seeds==(0,)
+    report=load_recall(selected,tmp_path)
+    settings=dict(noise=0.,size=100,beta=200.,prototypes=False)
+    mean=report.summary(**settings,average=True)
+    np.testing.assert_allclose(mean.selection,[.8,.7,.6])
+    np.testing.assert_allclose(mean.selection_sd,[.2,.2,.2])
+    np.testing.assert_allclose(report.summary(**settings,average=False).selection,[1.,.9,.8])
+    with pytest.raises(Unavailable,match='no complete'):
+        report.summary(prototypes=False,noise=.35,size=10,beta=200,average=True)
+    meta=folder/'manifest.json'
+    altered=json.loads(meta.read_text())
+    altered['runtime_sha256']='other'
+    meta.write_text(json.dumps(altered))
+    assert load_recall(selected,tmp_path).seeds==(0,)
+    with pytest.raises(Unavailable,match='different training embeddings'):
+        load_recall(model,tmp_path)
+    source=csv_path.read_text()
+    for bad in (source.replace('True','False',1),source+source.splitlines()[1]+'\n',source.replace('1.0,0.01','nan,0.01',1)):
+        csv_path.write_text(bad)
+        with pytest.raises(Unavailable,match='invalid measurements'):
+            load_recall(selected,tmp_path)
+
+
+def test_ui_switches_models_and_class_names(bundles,monkeypatch,tmp_path):
     from dashboard import app as ui
     monkeypatch.setattr(ui,'ROOT',bundles)
     try: root=tk.Tk()
@@ -110,4 +176,30 @@ def test_ui_switches_models_and_class_names(bundles,monkeypatch):
         assert app.service.dataset_key=='fashion-mnist',app.caption.get()
         assert '0 · T-shirt/top' in app.live_class_combo['values']
         assert app.current_result.detail['result']['direct']['prediction_name'] in DATASETS['fashion-mnist']['classes']
+        assert app.live_noise.get()=='None'
+        assert not app.paths_panel.winfo_manager()
+        assert not app.toolbar.winfo_manager()
+        app.tabs['Recall'].invoke(); wait()
+        assert 'No saved recall results' in app.caption.get()
+        assert app.current_figure is None
+        save_recall(tmp_path,app.service.bundle,0)
+        monkeypatch.setattr(ui.filedialog,'askdirectory',lambda **kwargs:str(tmp_path))
+        app._choose_recall_folder(); wait()
+        assert app.view.get()=='Recall'
+        assert app.current_table.attrs['dataset']=='Fashion-MNIST'
+        assert app.current_table.attrs['seeds']==(0,)
+        assert app.recall_fields['size']['values']==('100','10')
+        np.testing.assert_allclose([b.get_height() for b in app.current_figure.axes[0].patches],[1.,.9,.8])
+        app.recall_fields['noise'].set('0.35')
+        app._recall_changed()
+        assert app.recall_fields['size']['values']==('100',)
+        app.recall_fields['bank'].set('Prototype banks')
+        app._recall_changed()
+        assert len(app.current_table)==12
+        assert app.current_table.attrs['size']==80
+        assert len(app.current_figure.axes[0].texts)==12
+        app.tabs['Training'].invoke(); wait()
+        assert not app.view_controls.winfo_manager()
+        app.tabs['Live query'].invoke(); wait()
+        assert app.current_result.detail['result']['preview']['kind']=='clean'
     finally: app.close()

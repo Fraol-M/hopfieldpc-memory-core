@@ -1,99 +1,69 @@
 # Hopfield desktop research explorer
 
-A native **Tkinter + Matplotlib** application. No Streamlit, browser, web server,
-Node.js or Jupyter is needed. All notebooks and their helper files are unchanged.
+A native **Tkinter + Matplotlib** application for offline CPU inference and saved experiments.
 
-The compact desktop layout follows the shared reconstruction UI on
-`hopfield-trainable-experiment-12`: main controls across the top, memory-method
-tabs, and a large white visualization area. **Advanced filters** opens the
-optional sidebar for outcomes, sensitivity axes, and accuracy zoom. **Focus plot**
-hides the controls and descriptive text; **Show controls** restores the same
-selections. The existing frozen-memory readers and numerical results are reused.
-
-From the repository root, install dependencies once:
+From the repository root, run
 
 ```powershell
-python -m pip install -r requirements.txt -r dashboard/requirements.txt
-```
-
-Start the desktop window:
-
-```powershell
+python -m pip install -r requirements-local.txt
 python -m dashboard.app
 ```
 
-Alternatively, double-click `dashboard/start_dashboard.bat` on Windows. Tkinter
-ships with the standard Windows Python installer. If it is missing, modify that
-Python installation and enable Tcl/Tk support. `python -m tkinter` checks it.
+Tkinter ships with the standard Windows Python installer. For the older notebook
+experiments, also install `requirements.txt` and `dashboard/requirements.txt`.
 
-## Load your results
+## Open a model
 
-The app automatically finds and opens a saved experiment and MNIST data when it
-starts. No folder selection is needed for results under this project. It remembers
-its last automatic selection. Otherwise it prioritizes completed research runs
-over smoke tests, then seed count, training epochs and the run name. If only smoke
-results exist, it opens them with a persistent **SMOKE TEST** window title.
+The app opens an installed model automatically. Use **Model** to switch datasets
+or seeds. To install a server-trained ZIP, choose **Menu → Import model ZIP**.
+The main tabs are **Live query**, **Memories**, **Accuracy**, **Recall**,
+**Training** and **Build costs**. Narrow windows use a view selector.
+Changing a tab or saved metric filter updates the chart immediately.
 
-It also detects completed comparisons linked to that exact source manifest.
-No compatible files means a clear message; it never starts training or downloads.
-**Experiment settings → Find automatically** repeats discovery if needed.
+**Menu** also has options to save the current figure, show the Matplotlib tools
+for pan and zoom, or focus on the chart. To select an older experiment manually,
+choose **Menu → Open saved run**. Enter its source folder, the parent of
+`MNIST/raw/`, and optionally a matching comparison directory. These runs use
+**Update view** to apply filter changes. Additional views are available when
+their original inputs are present.
 
-For an optional manual selection, click **Experiment settings** and Browse:
+## Recall
 
-- **Source run:** the exact saved experiment folder containing `manifest.json`
-  and its `seed_0/` and other seed folders. Not a notebook or ZIP file.
-- **MNIST data directory:** the local parent of `MNIST/raw/`.
-- **Comparison (optional):** a completed beta/noise/step comparison from that
-  same source, containing its manifest and `per_seed.csv`.
+**Recall** reads completed server summaries for the installed model. Extract the
+recall results ZIP under `artifacts/recall_results_<date>/` or select the extracted
+folder with **Menu → Open recall results**. The folder should contain paths like
+`mnist/seed_0/full/summary.csv` and its adjacent `manifest.json`. Local runs
+under `outputs/frozen_recall*/<dataset>/seed_<n>/full/` are also detected.
 
-Click **Load experiment**, select settings and a view, then **Update view**.
-Changing filters does not change the current chart until Update view is pressed.
-The previous/next buttons navigate the currently applied example filters.
-The optional sidebar and visualization area have vertical scrollbars for smaller screens
-and the full image/memory gallery.
-Experiment settings collapse automatically after a successful load. Use
-**Focus plot** to hide the filters and descriptions and give the chart
-the full available width. **Show controls** restores them without losing settings.
-Update and Previous/Next stay available in the compact top bar in either mode.
-
-The chart toolbar provides pan, zoom, reset and image export.
-Loading and frozen inference run in a background
-worker; controls are disabled until the operation finishes.
+- Select **Original vectors** to compare reads 1–3. **Correct memory selected**
+  counts how often the target row had the largest attention weight. **Vector
+  error** is the mean relative L2 distance of the weighted output from its
+  target, displayed as a percentage. Lower error means better reconstruction.
+- Change **Embedding noise**, **Vectors per bank** and **Beta** to explore
+  measured settings. Noise is applied once to the starting feature vector.
+  Each output becomes the next query. The **Accuracy** tab covers the separate
+  image classification experiment.
+- **Prototype banks** shows all four methods. Each has its own set of 80 targets.
+  This measures self-recall and cannot establish which method classifies best.
+- **Results** switches between the selected model seed and the mean when all
+  seeds from that training run have matching bundles, embedding checksums,
+  recall protocol and measurements. Spread is the sample standard deviation.
+  Missing or incompatible runs never trigger training or a recall sweep.
 
 ## Views
 
-- **Live query:** choose any local MNIST test image using **Digit**, **Sample #**,
-  and Previous/Next, or click **Open image** for a local digit image. Uploads are
-  converted to grayscale and fitted into 28×28 with a black letterbox. Use
-  **Invert pixels** for dark digits on a light background. Set the true digit for
-  uploads if known; otherwise correctness is shown as unknown.
-  Choose Gaussian noise (pixel standard deviation from 0 to 1), salt & pepper
-  (pixel replacement probability from 0 to 1), square occlusion (integer side
-  length from 0 to 28 pixels), or None. **Preview noise** displays the actual
-  pixels; **Query all banks** encodes that same reproducible noisy image and
-  compares all four banks side by side. All bank capacities come from saved
-  artifacts; beta and 1–3 reads can be explored without saved query caches.
-  Each column shows its prediction and Correct/Wrong, classifier-head softmax
-  confidence, most-attended memory, attention across the full bank, and nearest
-  training-image preview of the returned vector. Confidence is not accuracy or
-  a calibrated probability. Single-query correctness is not dataset accuracy.
-  K-means thumbnails are center proxies; retrieved previews are not decoded
-  reconstructions. Live queries use the existing frozen model and never train,
-  change banks, save query caches, or modify the original result files.
-  The workspace is split into two resizable halves: image/noise/read controls
-  and the actual original/noisy input previews on the left, four result cards
-  in a 2×2 grid on the right. The top home bar keeps navigation available. Use
-  **Home** to return to stored memories. The results selector switches between
-  most-attended memories, attention plots, and retrieved-vector image previews
-  without rerunning inference or changing the query. Only the left controls
-  scroll; the right cards fit the available canvas height.
-  Compact Image and Noise cards keep the main controls at natural widths.
-  The noise slider and amount entry stay synchronized; occlusion snaps to whole
-  pixels. **More options** reveals memory capacity, beta, read count, model seed,
-  noise seed, and inversion without clearing the selected values. The true-digit
-  field appears only for uploads. Preview and Query actions stay pinned at the
-  bottom of the left panel so scrolling does not hide them.
-- **Stored memories:** the default view. Switch the K-means, Herding, K-Center
+- **Live query:** start with a clean test image. Choose a class and sample,
+  use the arrows to move through examples, or select **Open image**. Uploaded
+  images are converted to grayscale and fitted into 28×28. Set a true label if
+  known. **Use test images** returns to the local dataset.
+  Changing image noise previews the actual CNN input. Select **Run query** to
+  compare the direct CNN with all four banks on the same input. **Retrieval
+  settings** includes beta, reads, noise seed and pixel inversion.
+  Switch between **Top memories**, **Attention weights** and **Nearest images**
+  without rerunning inference. Confidence refers to the classifier head on one
+  image. K-means previews use a nearby training image for each centroid.
+  Nearest images illustrate retrieved vectors and are not decoded outputs.
+- **Memories** (Stored memories): Switch the K-means, Herding, K-Center
   Greedy and K-Medoids tabs to see each bank. At capacity 8, the all-digit gallery
   contains 80 memories, grouped by digit. Click any thumbnail to inspect its actual
   stored 64D vector and classifier prediction. Use the digit filter for a smaller
@@ -105,7 +75,7 @@ worker; controls are disabled until the operation finishes.
   image preview, and feature trajectory through retrieval steps. Previous/Next
   uses the same digit/outcome filter across methods. The outcome-filter method is
   independent of the displayed method tab so the selected input does not change.
-- **Overview:** accuracy, corruption curves, and paired per-seed improvement over
+- **Accuracy** (Overview): accuracy, corruption curves, and paired per-seed improvement over
   the Direct CNN. With clean input selected, the first available corruption
   family is plotted and named in the caption. Error bars show sample seed SD,
   not confidence intervals.
@@ -117,7 +87,7 @@ worker; controls are disabled until the operation finishes.
 - **Memory geometry:** shared training-only PCA with matching axes and available
   main-capacity per-class measurements. The PCA uses all class candidates; at most
   2,000 background points are displayed.
-- **Computational cost:** main-capacity selection time, incremental peak RAM and
+- **Build costs** (Computational cost): main-capacity selection time, incremental peak RAM and
   vector storage. Shared CNN training and feature extraction are excluded.
 - **Sensitivity:** saved capacity, beta and retrieval-depth comparisons with the
   other settings fixed.
@@ -134,7 +104,7 @@ show actual 64D features arranged in an 8×8 grid; those cells are not image pix
 
 ## Compatibility and saved artifacts
 
-The application reuses the existing read-only experiment reader. It checks
+The older notebook workflow reuses the read-only experiment reader. It checks
 source, checkpoint, dataset, bank, query and export identities and requires the
 existing five-epoch/three-seed research protocol. Manually loading smoke fixtures
 requires the checkbox; automatic discovery labels them clearly as execution checks.

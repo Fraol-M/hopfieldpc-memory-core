@@ -160,10 +160,22 @@ def bundle_catalog(repo=ROOT):
         try:
             m = read_json(path)
             if m.get('format') != 'hopfield-query-bundle-v1': continue
-            label = f'{m["dataset"]} · seed {m["seed"]} · {m["config"]["epochs"]} ep · {m["source_run"][-8:]}'
+            label = f'{m["dataset"]} · seed {m["seed"]}'
+            if m['config']['profile'].startswith('smoke'):
+                label += ' (smoke test)'
             entries.append(dict(label=label, path=path.parent.resolve(), metadata=m))
         except (OSError, ValueError, KeyError, TypeError): continue
-    return sorted(entries, key=lambda e:(e['metadata']['config']['profile'].startswith('smoke'),e['label']))
+    # Only distinguish runs when the user has multiple models for a dataset/seed.
+    entries.sort(key=lambda e:(e['metadata']['config']['profile'].startswith('smoke'), e['label'], str(e['path'])))
+    from collections import Counter
+    counts = Counter(e['label'] for e in entries)
+    seen = Counter()
+    for entry in entries:
+        label = entry['label']
+        if counts[label] > 1:
+            seen[label] += 1
+            entry['label'] = f'{label} · run {seen[label]}'
+    return entries
 
 
 def find_and_load(*, repo=ROOT, cache=None, loader=None):

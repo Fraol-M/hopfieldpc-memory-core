@@ -137,7 +137,7 @@ python -m dashboard.app
 ```
 
 For a fresh clone of your fork, use `origin` instead of `fork`. Tk must be available
-(standard Windows Python includes it). No CUDA GPU is needed. Choose **Import model...**,
+(standard Windows Python includes it). No CUDA GPU is needed. Choose **Menu → Import model ZIP**,
 select a ZIP, and switch dataset/seed with the top **Model** selector. Repeat imports
 for other ZIPs. Installed bundles live under `bundles/` and are found on later launches.
 Alternatively:
@@ -175,3 +175,9 @@ python notebooks/plot_recall.py outputs/recall_mnist/seed_0/full/summary.csv --o
 Recall `summary.csv` measures stored-feature recovery. Classification `accuracy.csv`
 measures test-image labels: these are different experiments. Large recall sweeps
 belong on the server.
+
+To view those sweeps locally, keep each `summary.csv` together with its
+`manifest.json` under `<results>/<dataset>/seed_<n>/full/`. In the desktop app
+select **Menu → Open recall results** and choose `<results>`. The [Recall
+tab](../dashboard/README.md#recall) reads these summaries without training or
+running the sweep again.
