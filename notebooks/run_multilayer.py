@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'notebooks'))
@@ -263,12 +264,16 @@ def main():
     args.output_root = (args.output_root or ROOT/'reports'/('phase1_smoke' if args.smoke else 'phase1')).resolve()
     args.output_root.mkdir(parents=True, exist_ok=True)
     config = protocol(args)
-    run_id = digest(config)
     manifest = args.output_root/'protocol.json'
     if not args.check_only:
-        if manifest.is_file() and json.loads(manifest.read_text()) != config:
+        # A separately launched experiment with identical settings must stay
+        # distinct when the desktop finds sibling seed packages.
+        previous = json.loads(manifest.read_text()) if manifest.is_file() else None
+        config['experiment_id'] = previous['experiment_id'] if previous else uuid.uuid4().hex
+        if previous and previous != config:
             raise ValueError('Protocol, datasets, seeds or software changed. Use a new --output-root.')
         atomic_json(manifest, config)
+    run_id = digest(config)
     inputs = {}
     # Fail before expensive work if any requested original seed is missing.
     for key in args.datasets:

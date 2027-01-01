@@ -162,8 +162,9 @@ python -m dashboard.app
 ```
 
 Choose a model marked **3 layers**, then **Live query → All layers**. Use
-**Accuracy** for aggregate comparisons and **Recall** to inspect repeated reads
-for one layer. See the [desktop guide](../dashboard/README.md).
+**Accuracy** for test-set comparisons and **Recall** to inspect repeated reads
+for one layer. Install all three ZIPs from the same experiment for a dataset to
+enable three-seed averages in Recall. See the [desktop guide](../dashboard/README.md).
 
 ## Optional checks
 

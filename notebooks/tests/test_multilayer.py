@@ -79,6 +79,39 @@ def test_device_preflight(device, workflow):
     workflow.check_device(torch.device(device))
 
 
+def test_layer_report_pools_only_complete_matching_seeds(tmp_path, workflow):
+    from itertools import product
+    from dashboard.recall import layer_report
+    from hopfieldpc.bundles import LAYER_FORMAT, sha
+    from fh_common import atomic_json
+
+    def install(seed, protocol):
+        folder = tmp_path/f'model-{seed}'
+        folder.mkdir(exist_ok=True)
+        rows = [dict(model_seed=seed, layer='L5', bank=method, n=80, score='centered_cosine',
+                     beta=beta, noise=noise, read=step, top1_row=.5, relative_l2=.1*seed)
+                for method, beta, noise, step in product(METHODS, (20., 100., 200.), (0., .15, .35), (1, 2, 3))]
+        workflow.write_csv(folder/'recall.csv', rows)
+        m = dict(seed=seed, format=LAYER_FORMAT, config={'profile': 'server_v1'},
+                 dataset='KMNIST', dataset_key='kmnist', phase1_protocol=protocol,
+                 files={'recall.csv': {'sha256': sha(folder/'recall.csv')}})
+        atomic_json(folder/'bundle.json', m)
+        return folder, m
+
+    folder, m = install(0, 'A')
+    install(1, 'A')
+    install(2, 'B')
+    assert layer_report(folder, m, 'L5').seeds == (0,)
+    other, _ = install(2, 'A')
+    report = layer_report(folder, m, 'L5')
+    assert report.seeds == (0, 1, 2)
+    summary = report.summary(prototypes=True, noise=.15, size=80, beta=100., average=True)
+    np.testing.assert_allclose(summary.error, .1)
+    np.testing.assert_allclose(summary.error_sd, .1)
+    (other/'recall.csv').write_bytes(b'bad')
+    assert layer_report(folder, m, 'L5').seeds == (0,)
+
+
 def source_archive(root, workflow):
     from fh_builders import build_bank
     from fh_common import make_config, state_hash

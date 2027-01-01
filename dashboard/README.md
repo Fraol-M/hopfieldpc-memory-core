@@ -40,7 +40,8 @@ The dataset and seed stay fixed as you change the layer.
   Select a single layer to see its noise curves. **Build costs** gives the server
   measurements for the current seed. Construction hardware differs across layers.
 - **Memories** and **Recall** show one layer at a time. Every ZIP includes
-  self-recall for that seed's 80 prototypes per bank. No other download is needed.
+  self-recall for that seed's 80 prototypes per bank. Install all three matching
+  seeds for the same dataset to enable **Mean of 3 seeds**.
   To view an earlier 55,000-vector sweep, switch to its original single-layer model.
 
 ## Single-layer recall

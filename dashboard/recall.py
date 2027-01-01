@@ -36,6 +36,54 @@ class RecallReport:
         return summary
 
 
+def _layer_rows(folder, bundle, layer):
+    from itertools import product
+    path = folder/'recall.csv'
+    if path.is_symlink() or sha(path.read_bytes()) != bundle['files']['recall.csv']['sha256']:
+        raise ValueError('Recall checksum mismatch')
+    frame = pd.read_csv(path)
+    frame = frame.loc[frame.layer == layer]
+    expected = set(product(METHODS, (1, 2, 3), (0., .15, .35), (20., 100., 200.)))
+    actual = set(zip(frame.bank, frame['read'], frame.noise, frame.beta))
+    if (len(frame) != len(expected) or actual != expected or not frame.n.eq(80).all()
+            or not frame.score.eq('centered_cosine').all() or not frame.model_seed.eq(bundle['seed']).all()
+            or not frame.top1_row.between(0, 1).all() or not np.isfinite(frame.relative_l2).all()
+            or (frame.relative_l2 < 0).any()):
+        raise ValueError('Invalid phase 1 recall measurements')
+    return frame
+
+
+def layer_report(folder, bundle, layer):
+    """A partial install always shows just the selected seed."""
+    from benchmarks.placements import LAYER_NAMES
+    from hopfieldpc.bundles import LAYER_FORMAT
+    seed = bundle['seed']
+    dataset = f'{bundle["dataset"]} / {LAYER_NAMES[layer]}'
+    selected = _layer_rows(folder, bundle, layer)
+    single = RecallReport(selected, seed, (seed,), dataset)
+    if bundle['config']['profile'].startswith('smoke') or not bundle.get('phase1_protocol'):
+        return single
+    frames = {seed: selected}
+    for path in folder.parent.glob('*/bundle.json'):
+        if path.parent == folder or path.parent.is_symlink():
+            continue
+        try:
+            other = read_json(path)
+            if (other.get('format') != LAYER_FORMAT or other['dataset_key'] != bundle['dataset_key']
+                    or other.get('phase1_protocol') != bundle['phase1_protocol']
+                    or other['config']['profile'] != bundle['config']['profile']):
+                continue
+            sibling = other['seed']
+            if sibling not in (0, 1, 2) or sibling in frames:
+                return single
+            frames[sibling] = _layer_rows(path.parent, other, layer)
+        except (KeyError, ValueError, TypeError, OSError, AttributeError):
+            continue
+    if set(frames) != {0, 1, 2}:
+        return single
+    return RecallReport(pd.concat(frames.values(), ignore_index=True), seed, (0, 1, 2), dataset)
+
+
 def _read_seed(folder, model, checksums):
     manifest = read_json(folder/'manifest.json')
     cfg = manifest['config']

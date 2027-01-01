@@ -164,18 +164,8 @@ class PortableService(DashboardService):
         return dict(result, **layers[layer])
 
     def recall(self, layer):
-        from dashboard.recall import RecallReport
-        from benchmarks.placements import LAYER_NAMES
-        frame = self.table('recall.csv')
-        frame = frame.loc[frame.layer == layer]
-        seed = self.bundle['seed']
-        if (frame.empty or not frame.model_seed.eq(seed).all() or not frame.n.eq(80).all()
-                or set(frame.bank) != set(METHODS) or not frame.top1_row.between(0, 1).all()
-                or not np.isfinite(frame.relative_l2).all() or (frame.relative_l2 < 0).any()
-                or set(frame['read']) != {1, 2, 3}
-                or frame.duplicated(['bank', 'read', 'noise', 'beta']).any()):
-            raise ValueError('Invalid phase 1 recall measurements')
-        return RecallReport(frame, seed, (seed,), f'{self.dataset_name} / {LAYER_NAMES[layer]}')
+        from dashboard.recall import layer_report
+        return layer_report(self.source, self.bundle, layer)
 
     def table(self, name):
         import pandas as pd
